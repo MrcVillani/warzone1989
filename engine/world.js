@@ -1,7 +1,7 @@
 // Stato della partita, entità, visibilità ed eventi verso il client.
 // Le variabili esportate con `let` sono binding "vivi": chi le importa legge sempre il valore attuale,
 // ma solo questo modulo le riassegna.
-import { TILE, MW, MH, N, P, E, B0, B1, ROAD, STRUCTS, CHASSIS, PROPS, WEAPONS, DIFF, BUILDER, TECH_BY, TOWER_MG, TOWER_CN, TOWER_CN75, DEFAULT_DESIGNS, MISSIONS, WEATHER, WEATHER_MODES, WEATHER_VAR, SIGHT, RANKS, HERO, HERO_W, isHeroDesign, missionOf } from './data.js';
+import { TILE, MW, MH, N, P, E, B0, B1, ROAD, STRUCTS, CHASSIS, PROPS, WEAPONS, DIFF, BUILDER, TECH_BY, TOWER_MG, TOWER_CN, TOWER_CN75, DEFAULT_DESIGNS, MISSIONS, WEATHER, WEATHER_MODES, WEATHER_VAR, SIGHT, RANKS, HERO, HERO_W, HERO_POWER, isHeroDesign, missionOf } from './data.js';
 import { genMap, missionMap } from './map.js';
 import { MAP_BY, drawnMap } from './maps/index.js';
 import { setupMission } from './mission.js';
@@ -141,8 +141,13 @@ export function gainXp(u, n) {
 }
 
 /* ---------- Macchina di Villo ---------- */
-// Statistiche della Macchina di Villo in questa partita (riga di HERO.levels del livello S.hero.lvl).
-export function heroLevel() { return HERO.levels[Math.max(1, Math.min(HERO.levels.length, (S && S.hero && S.hero.lvl) || 1)) - 1]; }
+// Statistiche della Macchina di Villo in questa partita: riga di HERO.levels del livello S.hero.lvl, con punti
+// struttura, danno e valore per l'IA moltiplicati per HERO_POWER (unico punto in cui si applica il fattore; corazza
+// invariata). Tutto il motore legge le statistiche della Macchina di Villo da qui.
+export function heroLevel() {
+  const L = HERO.levels[Math.max(1, Math.min(HERO.levels.length, (S && S.hero && S.hero.lvl) || 1)) - 1];
+  return { ...L, hp: L.hp * HERO_POWER, dmg: L.dmg * HERO_POWER, worth: L.worth * HERO_POWER };
+}
 // Mette in campo la Macchina di Villo nel punto indicato, con il grado e l'esperienza di S.hero.
 export function makeHero(x, y) {
   const u = makeUnit(P, HERO.design, x, y);
@@ -308,6 +313,9 @@ export function loadState(st) {
   for (const e of S.ents) {
     idx.set(e.id, e); if (e.kind === 'struct') markOcc(e, e.id);
     if (e.kind === 'unit') { e.xp = Math.max(0, Number(e.xp) || 0); e.rank = clampRank(e.rank); }
+    // Macchina di Villo: punti massimi ricalcolati dal livello (HERO_POWER compreso) e quelli attuali in proporzione,
+    // così un salvataggio fatto con un altro fattore di potenza si allinea a quello di adesso.
+    if (e.kind === 'unit' && e.hero && !e.dead) setRank(e, e.rank);
   }
   if (Array.isArray(saved)) for (const p of saved) proj.push({ ...p });
   updateFog();

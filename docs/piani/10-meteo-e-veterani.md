@@ -120,3 +120,6 @@ Contratto:
 Con la Macchina di Villo la campagna giocata dall'IA (autoplay, «normale», 6 partite per missione) va a 47 vittorie
 su 48 (39 su 48 senza): le missioni 1–7 al 100%, la 8 a 5 su 6. Il proprietario ha scelto di **lasciarla
 potentissima** così com'è: la campagna diventa più facile, ed è voluto.
+
+Aggiornamento: dopo il merge il proprietario ha chiesto la Macchina di Villo **cento volte più potente**.
+`HERO_POWER = 100` moltiplica punti struttura, danno e valore di ogni livello (in `heroLevel()`); il resto non cambia.

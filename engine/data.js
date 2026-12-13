@@ -133,7 +133,8 @@ export const VETERANS_MAX = 3, VETERANS_RANK = 2;
    Mezzo speciale del giocatore, presente in ogni missione accanto al comando; non si produce e non c'è in
    schermaglia. È un mezzo come gli altri (kind 'unit') con hero: 'villo' e progetto HERO.design: va su ruote (PROPS.W:
    vantaggio delle strade, fango della pioggia), sale di grado, l'IA in autoplay lo usa come mezzo d'attacco.
-   levels: una riga per missione (livello 1–8 = numero della missione): hp punti struttura, armor corazza (più le
+   levels: una riga per missione (livello 1–8 = numero della missione), da moltiplicare per HERO_POWER (hp, dmg,
+   worth; vedi sotto): hp punti struttura, armor corazza (più le
    ricerche di corazza, come per tutti i mezzi), dmg danno di un colpo normale, worth valore in gasolio per i conti
    dell'IA (circa cinque dei migliori mezzi di quel livello tecnologico). speed in pixel al secondo (senza ricerche).
    respawn: se viene distrutta, torna accanto al comando dopo questi secondi di gioco (se il comando esiste ancora).
@@ -141,6 +142,11 @@ export const VETERANS_MAX = 3, VETERANS_RANK = 2;
    caselle; pieno al centro, metà sul bordo); ogni bigEvery colpi è un «colpo grosso»: danno × bigDmg e area bigSplash.
    Il telaio e l'arma stanno anche in CHASSIS.VILLO e WEAPONS.VILLO come voci non enumerabili: chi cerca per chiave
    (CHASSIS[u.d.c], WEAPONS[u.d.w]) li trova, mentre gli elenchi (menu «Progetta», IA, ricerche) non li vedono. */
+// Moltiplicatore di potenza della Macchina di Villo (scelta del proprietario: cento volte più potente). Vale per punti
+// struttura (hp), danno (dmg, anche del colpo grosso) e valore per l'IA (worth) di ogni riga di HERO.levels, che restano
+// i numeri di riferimento: il fattore si applica in un punto solo, heroLevel() in world.js. Corazza, area dei colpi,
+// gittata, velocità e cadenza non cambiano.
+export const HERO_POWER = 100;
 export const HERO_W = {
   key: 'VILLO', hero: true, name: 'Bassi a palla', short: 'Bassi', tier: 1, family: 'hero', dmg: 28, rof: 1.5, range: 6,
   splash: 1.5, proj: 'bass', bigEvery: 3, bigDmg: 1.8, bigSplash: 2.4, cost: 0, req: null,

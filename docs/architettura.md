@@ -138,7 +138,8 @@ strade). `homeOf(o)` dà il centro della base di partenza di un lato. `S.night` 
 - **Veterani in campagna** (`VETERANS_MAX`, `VETERANS_RANK`): alla vittoria fino a 3 mezzi dal grado Veterano in su
   passano alla missione dopo (campo `veterans` dello stato della campagna).
 - **Macchina di Villo** (`HERO`, `HERO_W`): mezzo speciale in tutte le missioni della campagna, mai in schermaglia né
-  producibile; livello di forza per missione (`HERO.levels`); arma «Bassi a palla» con un colpo grosso ogni terzo
+  producibile; livello di forza per missione (`HERO.levels`), con punti struttura, danno e valore moltiplicati per `HERO_POWER`
+  (100, scelta del proprietario) in un punto solo, `heroLevel()` in `engine/world.js`; arma «Bassi a palla» con un colpo grosso ogni terzo
   (`fx` con `hero` e `big`). Distrutta, non fa perdere: torna dopo `HERO.respawn` secondi accanto al comando con grado
   ed esperienza (`S.hero`, evento `hero`; grado ed esperienza passano da una missione all'altra nel campo `hero`).
 

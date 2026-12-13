@@ -87,4 +87,9 @@ disponibili. Missione 8 dopo la correzione (N=10): «normale» 5/10, mediana 22,
 
 Autoplay, «normale», 6 partite per missione, con la Macchina di Villo: 47 vittorie su 48 (missioni 1–7 tutte vinte,
 la 8 a 5 su 6; senza di lei 39 su 48). Il proprietario ha scelto di lasciarla potentissima: la campagna più facile
-è voluta. `HERO.levels` in `engine/data.js` è il punto dove ridurla, se un giorno servisse.
+è voluta.
+
+Poi il proprietario l'ha voluta **cento volte più potente** (`HERO_POWER = 100` in `engine/data.js`, applicato da
+`heroLevel()`): punti struttura, danno e valore ×100; corazza, area, gittata, velocità e cadenza invariate. Autoplay,
+«normale», 6 partite: missione 1 vinta 6 su 6 in 10,7 min con 2,8 mezzi persi (prima 16,2); missione 8 vinta 6 su 6
+in 11,1 min con 6,8 mezzi persi (prima 5 su 6 e 76,7 persi). `HERO_POWER` è il punto dove cambiarla.

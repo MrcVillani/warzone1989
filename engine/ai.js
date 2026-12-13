@@ -114,7 +114,7 @@ function foeTarget(foe, fx, fy) {
 }
 // Valore di un gruppo di mezzi: somma dei costi dei progetti. foeWorth (lo usa solo il giocatore guidato dall'IA):
 // l'esercito del lato più le sue torrette e i suoi bunker, contati per AI_PLAYER.defW volte il loro costo.
-// La Macchina di Villo vale quanto dice il suo livello (HERO.levels[].worth).
+// La Macchina di Villo vale quanto dice il suo livello (HERO.levels[].worth per HERO_POWER, letto da heroLevel).
 const unitWorth = u => u.builder ? 0 : u.hero ? heroLevel().worth : CHASSIS[u.d.c].cost + PROPS[u.d.p].cost + WEAPONS[u.d.w].cost;
 const worth = list => list.reduce((a, u) => a + unitWorth(u), 0);
 function foeWorth(foe) {
