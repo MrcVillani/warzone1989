@@ -1,8 +1,8 @@
 // Pannello comandi, barra superiore, avvisi, copertina e rapporto finale.
 import {
-  TILE, P, CHASSIS, PROPS, WEAPONS, STRUCTS, BUILD_ORDER, TECH, TECH_BY, DIFF, BUILDER, TIERS, TIER_GATE, FAMILIES, BUNKER_W,
+  TILE, P, CHASSIS, PROPS, WEAPONS, STRUCTS, BUILD_ORDER, TECH, TECH_BY, DIFF, BUILDER, TIERS, TIER_GATE, FAMILIES, BUNKER_W, TOWER_AA, NUKE,
   S, ent, newGame, dStats, designName, armorOf, enqueue, cancelQueued, startResearch, pumpRate,
-  cmdStop, ftile, gridRef, homeOf, tierAvail, tierDone, tierCap, techBlockReason, towerWeapon, speedMul,
+  cmdStop, ftile, gridRef, homeOf, tierAvail, tierDone, tierCap, techBlockReason, towerWeapon, speedMul, queueBomber, bomberBlockReason,
 } from '../engine/index.js';
 import { ui, cam, view, fxs, FACTION, PAL, reducedMotion } from './state.js';
 import { selEnts, selUnits, setSel } from './selection.js';
@@ -19,6 +19,8 @@ import { mapOpts, placesOf, placesOn, setPlaces, shakeOn, setShake } from './pre
 import { rankSvg } from './livery.js';
 import { rankName, nickOf } from './veterans.js';
 import { heroUnit } from './hero.js';
+import { NUKE_ICON } from './icons.js';
+import { toggleNuke, readyBombers } from './sgancia.js';
 
 const $ = id => document.getElementById(id);
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -77,19 +79,25 @@ export function togglePause() {
 }
 
 /* ---------- pannello ---------- */
-export function producers() { return S.ents.filter(e => !e.dead && e.owner === P && e.kind === 'struct' && (e.type === 'factory' || e.type === 'hq')); }
+// Edifici che producono: comando (genieri), fabbriche (mezzi a terra), aeroporti (mezzi con i rotori e bombardiere).
+const PROD = { hq: 1, factory: 1, airfield: 1 };
+export const isProd = e => !!e && !!PROD[e.type];
+export function producers() { return S.ents.filter(e => !e.dead && e.owner === P && e.kind === 'struct' && isProd(e)); }
 export function prodLabel(s) {
   if (s.type === 'hq') return 'Comando';
-  const fs = S.ents.filter(e => !e.dead && e.owner === P && e.type === 'factory');
-  return `Fabbrica ${fs.indexOf(s) + 1}`;
+  const fs = S.ents.filter(e => !e.dead && e.owner === P && e.type === s.type);
+  return `${s.type === 'airfield' ? 'Aeroporto' : 'Fabbrica'} ${fs.indexOf(s) + 1}`;
 }
+// I progetti con i rotori (PROPS[].air) si producono solo all'aeroporto; gli altri solo in fabbrica.
+export const flies = d => !!(d && PROPS[d.p] && PROPS[d.p].air);
+export const madeAt = (s, d) => (s.type === 'airfield') === flies(d);
 export function partReady(kind, key) { const r = (kind === 'c' ? CHASSIS : kind === 'p' ? PROPS : WEAPONS)[key].req; return !r || S.tech[P][r]; }
 // Il pannello si ricostruisce solo quando cambia questa chiave; le barre di avanzamento si aggiornano a parte.
 function panelKey() {
   const r = Math.floor(S.res[P]), tab = paneTab();
   const k = [tab, layout.b ? `B${layout.v ? 'v' : ''}:${ui.drawer}` : '', ui.placing, ui.sel.join(','), selEnts().map(e => `${e.id}:${e.built}:${e.kind === 'unit' ? e.order.t + (e.d && WEAPONS[e.d.w].heal && e.tgt ? 1 : 0) + ':' + (e.rank || 0) + ':' + Math.floor(e.xp || 0) : ''}`).join(','), Object.keys(S.tech[P]).length];
   if (tab === 'build') k.push(selUnits().some(u => u.builder), layout.b ? freeBuilders().length : '', Object.keys(S.tech[P]).join(','), BUILD_ORDER.map(t => r >= STRUCTS[t].cost).join(''));
-  if (tab === 'prod') { const ps = producers(); k.push(ui.producer, ps.map(p => `${p.id}:${p.built >= 1}:${p.queue.length}`).join(','), JSON.stringify(S.designs), S.designs.map(d => r >= dStats(d, P).cost).join(''), r >= BUILDER.cost); }
+  if (tab === 'prod') { const ps = producers(); k.push(ui.producer, ps.map(p => `${p.id}:${p.built >= 1}:${p.queue.length}`).join(','), JSON.stringify(S.designs), S.designs.map(d => r >= dStats(d, P).cost).join(''), r >= BUILDER.cost, bomberBlockReason(P, ent(ui.producer)) || ''); }
   if (tab === 'res') k.push(JSON.stringify(ui.resFold), Object.keys(S.tech[P]).join(','), S.ents.filter(e => e.owner === P && e.type === 'lab' && !e.dead).map(l => `${l.id}:${l.built >= 1}:${l.rs ? l.rs.id : ''}`).join(','), TECH.map(t => r >= t.cost).join(''));
   if (tab === 'des') k.push(JSON.stringify(ui.draft), JSON.stringify(S.designs), Object.keys(S.tech[P]).join(','));
   return k.join('|');
@@ -107,6 +115,7 @@ function htmlSel() {
       const st = e.builder ? null : dStats(e.d, e.owner);
       let kv = `<div><span>Corazza</span><span>${armorOf(e)}</span></div><div><span>Velocità</span><span>${Math.round(st ? st.speed : e.speed * speedMul(e.owner))}</span></div>`;
       if (e.builder) kv += `<div><span>Compito</span><span>${e.order.t === 'build' ? 'cantiere' : e.order.t === 'move' ? 'in marcia' : 'fermo'}</span></div>`;
+      else if (e.bomber) kv += `<div><span>Carico</span><span>${e.spent ? 'sganciato' : 'Bomba atomica'}</span></div><div><span>Compito</span><span>${e.spent ? 'rientra' : e.order.t === 'nuke' ? 'in volo sul bersaglio' : 'attende «Sgancia»'}</span></div>`;
       else if (st.hps) kv += `<div><span>Ripara</span><span>${dec(st.hps)}/s</span></div><div><span>Compito</span><span>${e.tgt ? 'ripara' : 'in attesa'}</span></div>`;
       else { const W = WEAPONS[e.d.w]; kv += `<div><span>Arma</span><span>${W.short}</span></div><div><span>Gittata</span><span>${rangeTxt(W)}</span></div><div><span>Danno/s</span><span>${st.dps.toFixed(0)}</span></div>`; }
       // grado e distruzioni (i genieri non fanno carriera); per gli assi del giocatore il soprannome
@@ -119,10 +128,10 @@ function htmlSel() {
     let extra = '';
     if (e.built < 1) extra = `<div><span>Cantiere</span><span data-built="${e.id}">${Math.floor(e.built * 100)}%</span></div>`;
     else if (e.type === 'pump') extra = `<div><span>Resa</span><span>${dec(pumpRate(e.owner).toFixed(1))}/s</span></div>`;
-    else if (e.type === 'tower' || e.type === 'bunker') { const W = e.type === 'bunker' ? BUNKER_W : towerWeapon(e.owner); extra = `<div><span>Arma</span><span>${W.short}</span></div><div><span>Gittata</span><span>${dec(W.range)}</span></div>`; }
-    else if (e.type === 'factory' || e.type === 'hq') extra = `<div><span>Coda</span><span>${e.queue.length}/5</span></div>`;
+    else if (e.type === 'tower' || e.type === 'bunker' || e.type === 'aatower') { const W = e.type === 'bunker' ? BUNKER_W : e.type === 'aatower' ? TOWER_AA : towerWeapon(e.owner); extra = `<div><span>Arma</span><span>${W.short}</span></div><div><span>Gittata</span><span>${dec(W.range)}</span></div>`; }
+    else if (isProd(e)) extra = `<div><span>Coda</span><span>${e.queue.length}/5</span></div>`;
     else if (e.type === 'lab') extra = `<div><span>Ricerca</span><span>${e.rs ? esc(TECH_BY[e.rs.id].name.split(' ')[0]) : 'libero'}</span></div>`;
-    const hint = own && (e.type === 'factory' || e.type === 'hq') ? '<p class="hint small" style="margin-top:6px">Clicca sulla mappa per il punto di raduno.</p>' : '';
+    const hint = own && isProd(e) ? '<p class="hint small" style="margin-top:6px">Clicca sulla mappa per il punto di raduno.</p>' : '';
     return `<div class="selhead"><span class="nm">${D.name}</span>${tag}</div><div class="hpbar"><i data-hp="${e.id}"></i></div><div class="kv"><div><span>Corazza</span><span>${D.armor}</span></div>${sector}${extra}</div>${hint}`;
   }
   const groups = new Map();
@@ -152,7 +161,7 @@ function htmlBuild() {
 // Fabbrica (o comando) mostrata in Produzione: quella scelta, altrimenti la prima fabbrica, altrimenti il comando.
 export function curProducer(ps = producers()) {
   let cur = ent(ui.producer);
-  if (!cur || cur.dead || cur.owner !== P || !(cur.type === 'factory' || cur.type === 'hq')) cur = ps.find(p => p.type === 'factory') || ps[0];
+  if (!cur || cur.dead || cur.owner !== P || !isProd(cur)) cur = ps.find(p => p.type === 'factory') || ps[0];
   ui.producer = cur.id;
   return cur;
 }
@@ -161,12 +170,22 @@ function htmlProd() {
   if (!ps.length) return '<p class="hint">Non hai né un comando né una fabbrica.</p>';
   const cur = curProducer(ps);
   let h = `<div class="chips">${ps.map(p => `<button class="chip ${p === cur ? 'on' : ''}" data-act="producer" data-id="${p.id}">${prodLabel(p)}${p.built < 1 ? ' · cantiere' : ''}</button>`).join('')}</div>`;
-  if (cur.built < 1) return h + '<p class="hint">Questa fabbrica è ancora in costruzione. Mandaci un geniere per finirla.</p>';
+  if (cur.built < 1) return h + `<p class="hint">${cur.type === 'airfield' ? 'Questo aeroporto' : 'Questa fabbrica'} è ancora in costruzione. Mandaci un geniere per finirla.</p>`;
   h += '<div class="list">';
-  if (cur.type === 'hq') {
+  if (cur.type === 'airfield') {
+    S.designs.forEach((d, i) => {
+      if (!flies(d)) return;
+      const st = dStats(d, P);
+      h += `<button class="item" data-act="prod" data-i="${i}" ${S.res[P] >= st.cost && cur.queue.length < 5 ? '' : 'disabled'}><span class="fp">${d.c}</span><span class="nm">${esc(designName(d))}</span><span class="cost">${st.cost}</span><span class="ds">${st.hp} PS · corazza ${st.armor} · ${st.time} s</span></button>`;
+    });
+    if (!S.designs.some(flies)) h += '<p class="hint small">Nessun progetto con i rotori: crealo nella scheda Progetta.</p>';
+    const why = bomberBlockReason(P, cur);
+    h += `<button class="item bomb" data-act="bomb" ${why ? 'disabled' : ''}><span class="fp">${NUKE_ICON}</span><span class="nm">${esc(NUKE.bomber.name)}</span><span class="cost">${NUKE.cost}</span><span class="ds">${esc(why || `Porta la bomba atomica: raggio ${NUKE.radius} caselle. Uno alla volta. ${NUKE.time} s.`)}</span></button>`;
+  } else if (cur.type === 'hq') {
     h += `<button class="item" data-act="prodb" ${S.res[P] >= BUILDER.cost && cur.queue.length < 5 ? '' : 'disabled'}><span class="fp">G</span><span class="nm">Geniere</span><span class="cost">${BUILDER.cost}</span><span class="ds">Costruisce, ripara e mette in funzione le pompe. ${BUILDER.time} s.</span></button>`;
   } else {
     S.designs.forEach((d, i) => {
+      if (flies(d)) return;
       const st = dStats(d, P);
       h += `<button class="item" data-act="prod" data-i="${i}" ${S.res[P] >= st.cost && cur.queue.length < 5 ? '' : 'disabled'}><span class="fp">${d.c}</span><span class="nm">${esc(designName(d))}</span><span class="cost">${st.cost}</span><span class="ds">${st.hp} PS · corazza ${st.armor} · ${st.time} s</span></button>`;
     });
@@ -177,7 +196,8 @@ function htmlProd() {
     h += `<div class="qrow"><span>${esc(q.d ? designName(q.d) : 'Geniere')}</span><button class="x" data-act="cancel" data-id="${cur.id}" data-i="${i}" aria-label="Annulla e rimborsa">×</button><div class="prog"><i data-q="${cur.id}:${i}"></i></div></div>`;
   });
   h += '</div>';
-  if (cur.type === 'factory') h += '<p class="hint small">I mezzi nascono dai progetti. Crea varianti nella scheda Progetta.</p>';
+  if (cur.type === 'factory') h += `<p class="hint small">I mezzi nascono dai progetti. Crea varianti nella scheda Progetta.${S.designs.some(flies) ? ' Quelli con i rotori si producono all’aeroporto.' : ''}</p>`;
+  else if (cur.type === 'airfield') h += '<p class="hint small">L’aeroporto produce i mezzi con i rotori e il bombardiere strategico.</p>';
   return h;
 }
 // Gittata come testo; per le armi a tiro indiretto anche la distanza minima («2,5–9»).
@@ -231,7 +251,7 @@ function htmlDes() {
   const exists = S.designs.some(x => x.c === d.c && x.p === d.p && x.w === d.w);
   let h = `<div class="preview"><canvas id="dprev" width="192" height="144"></canvas><div><div class="pn">${esc(designName(d))}</div><div class="pc">${st.cost} gasolio · ${st.time} s</div></div></div>`;
   const fire = st.hps ? `<div><span>Ripara</span><span>${dec(st.hps)}/s</span></div>` : `<div><span>Danno/s</span><span>${st.dps.toFixed(0)}</span></div><div><span>Gittata</span><span>${rangeTxt(W)}</span></div>`;
-  h += `<div class="kv"><div><span>Punti struttura</span><span>${st.hp}</span></div><div><span>Corazza</span><span>${st.armor}</span></div><div><span>Velocità</span><span>${Math.round(st.speed)}</span></div>${fire}<div><span>Acqua</span><span>${PROPS[d.p].water ? 'sì' : 'no'}</span></div><div><span>Tipo</span><span>${FAMILIES[W.family] || '—'}</span></div></div>`;
+  h += `<div class="kv"><div><span>Punti struttura</span><span>${st.hp}</span></div><div><span>Corazza</span><span>${st.armor}</span></div><div><span>Velocità</span><span>${Math.round(st.speed)}</span></div>${fire}<div><span>Acqua</span><span>${PROPS[d.p].air ? 'sorvola' : PROPS[d.p].water ? 'sì' : 'no'}</span></div><div><span>Tipo</span><span>${FAMILIES[W.family] || '—'}</span></div></div>`;
   h += seg('c', CHASSIS, 'Telaio') + seg('p', PROPS, 'Propulsione') + seg('w', WEAPONS, 'Arma');
   h += `<button class="primary" data-act="dsave" ${exists || S.designs.length >= 8 ? 'disabled' : ''}>${exists ? 'Progetto già salvato' : S.designs.length >= 8 ? 'Massimo 8 progetti' : 'Salva il progetto'}</button>`;
   h += `<div class="sec">Progetti in produzione</div><div class="queue">${S.designs.map((x, i) => `<div class="qrow"><span>${esc(designName(x))} · ${dStats(x, P).cost}</span><button class="x" data-act="ddel" data-i="${i}" aria-label="Elimina progetto" ${S.designs.length <= 1 ? 'disabled' : ''}>×</button></div>`).join('')}</div>`;
@@ -254,7 +274,8 @@ function selActions() {
   const es = selEnts(), own = es.filter(e => e.owner === P);
   const go = (t, l) => `<button class="btn" data-act="go" data-tab="${t}">${l}</button>`;
   let h = '';
-  if (own.length === 1 && own[0].kind === 'struct' && (own[0].type === 'factory' || own[0].type === 'hq')) h = go('prod', 'Produci qui');
+  if (own.length === 1 && own[0].kind === 'struct' && isProd(own[0])) h = go('prod', 'Produci qui');
+  else if (own.some(e => e.bomber && !e.spent)) h = '<button class="btn nukego" data-act="nuke">Sgancia</button>';
   else if (own.length === 1 && own[0].type === 'lab') h = go('res', 'Ricerca');
   else if (own.some(e => e.builder)) h = go('build', 'Costruisci');
   return h ? `<div class="sacts">${h}</div>` : '';
@@ -296,7 +317,7 @@ export function updateBar() {
     b.classList.toggle('has', n > 0);
     b.setAttribute('aria-label', `Squadra ${k}: ${n ? n + (n === 1 ? ' mezzo' : ' mezzi') : 'vuota'}`);
   }
-  syncHero();
+  syncHero(); syncNuke();
   const al = alarmList(), ab = $('btnAlarm');
   if (ab) {
     const fresh = al.length && S.time - al[0].t < 6;
@@ -318,6 +339,13 @@ function syncHero() {
   b.classList.toggle('down', down);
   const lab = down ? `Macchina di Villo: dal carrozziere, torna tra ${left} secondi` : 'Macchina di Villo: seleziona e porta lì la visuale';
   if (b.getAttribute('aria-label') !== lab) b.setAttribute('aria-label', lab);
+}
+// Pulsante «Sgancia» sulla striscia degli ordini: c'è solo con un bombardiere strategico pronto; acceso durante la mira.
+function syncNuke() {
+  const b = $('btnNuke'); if (!b) return;
+  const n = readyBombers().length;
+  if (b.hidden !== !n) b.hidden = !n;
+  b.classList.toggle('on', !!ui.nuke); b.setAttribute('aria-pressed', ui.nuke ? 'true' : 'false');
 }
 export function selectHero() {
   if (!S || !S.hero) return;
@@ -394,6 +422,8 @@ export function initUI(cv) {
     else if (a === 'prodb') { const s = ent(ui.producer); if (s) enqueue(s, null, P); }
     else if (a === 'prod') { const s = ent(ui.producer), d = S.designs[+b.dataset.i]; if (s && d) enqueue(s, d, P); }
     else if (a === 'cancel') cancelQueued(ent(+b.dataset.id), +b.dataset.i);
+    else if (a === 'bomb') queueBomber(P, ui.producer);
+    else if (a === 'nuke') toggleNuke();
     else if (a === 'research') {
       const free = S.ents.find(l => !l.dead && l.owner === P && l.type === 'lab' && l.built >= 1 && !l.rs);
       if (!free) toast('Nessun laboratorio libero.', 'warn'); else if (!startResearch(P, free, b.dataset.id)) toast('Gasolio insufficiente per questa ricerca.', 'warn');
@@ -422,6 +452,8 @@ export function initUI(cv) {
   $('btnDesel').addEventListener('click', () => { setSel([]); ui.placing = null; ui.amove = false; });
   $('btnArmy').addEventListener('click', () => { if (S) selectArmy(); });
   $('btnHero').addEventListener('click', selectHero);
+  $('btnNuke').insertAdjacentHTML('afterbegin', NUKE_ICON);
+  $('btnNuke').addEventListener('click', () => { if (S) { toggleNuke(); syncNuke(); } });
   $('btnSound').addEventListener('click', () => setSound(!soundOn()));
   onAudioChange(syncSound); syncSound();
   onAudioChange(syncMusic); onMusicChange(syncMusic);
@@ -464,6 +496,7 @@ export const CONTROLS = `<p class="sec ctlh">Mouse e tastiera</p><dl class="cont
   <div><dt>A, poi clic</dt><dd>attacca-muovi verso un punto</dd></div>
   <div><dt>S · H · P</dt><dd>ferma · torna al comando · pausa</dd></div>
   <div><dt>V</dt><dd>in missione: seleziona la Macchina di Villo e porta lì la visuale (anche il pulsante «Villo» sulla mappa)</dd></div>
+  <div><dt>B, poi clic</dt><dd>con un bombardiere strategico: «Sgancia» la bomba atomica sul punto (cerchio rosso: colpisci anche i tuoi); Esc annulla</dd></div>
   <div><dt>Ctrl+1–9 · 1–9</dt><dd>salva e richiama una squadra (le 1–4 anche dai pulsanti sulla mappa)</dd></div>
   <div><dt>Frecce · bordi</dt><dd>scorri la mappa (anche spazio o rotella premuta + trascina)</dd></div>
   <div><dt>Rotella</dt><dd>zoom</dd></div>
@@ -478,13 +511,14 @@ export const CONTROLS = `<p class="sec ctlh">Mouse e tastiera</p><dl class="cont
   <div><dt>Squadre 1–4</dt><dd>tieni premuto: salva la selezione · tocco: selezionala · doppio tocco: vai lì</dd></div>
   <div><dt>Avvisi · «Allarme»</dt><dd>tocca un avviso per andare lì; «Allarme» porta all’ultimo scontro, toccato di nuovo ai precedenti; le frecce ai bordi indicano scontri fuori visuale</dd></div>
   <div><dt>Minimappa</dt><dd>tocco: visuale lì · tieni premuto con mezzi selezionati: mandali lì</dd></div>
+  <div><dt>«Sgancia»</dt><dd>con un bombardiere strategico: sposta il mirino con un tocco o trascinandolo, poi ✓; ✕ annulla</dd></div>
 </dl>`;
 // Disposizione B (telefono): barra delle schede, cassetto e piazzamento con conferma.
 const CONTROLS_B = `<p class="sec ctlh">Barra e cassetto</p><dl class="controls">
   <div><dt>Schede</dt><dd>Costruisci, Produci, Ricerca, Progetta e Menu aprono il cassetto; toccale di nuovo, tocca ✕ o scorri il cassetto verso il bordo per chiuderlo. La mappa resta giocabile</dd></div>
   <div><dt>Edifici</dt><dd>tocca una tessera di Costruisci, trascina l’edificio con un dito (o tocca il punto), poi ✓; ✕ annulla</dd></div>
   <div><dt>Produci</dt><dd>tocco: un mezzo in coda · tieni premuto: cinque · tocco sulla coda: toglilo e riprendi il gasolio</dd></div>
-  <div><dt>Selezione</dt><dd>il riquadro in basso a sinistra apre il dettaglio; toccare una tua fabbrica apre Produci, il laboratorio Ricerca</dd></div>
+  <div><dt>Selezione</dt><dd>il riquadro in basso a sinistra apre il dettaglio; toccare una tua fabbrica o un aeroporto apre Produci, il laboratorio Ricerca</dd></div>
 </dl>`;
 // Crediti delle mappe disegnate, in fondo al manuale.
 const CREDITS = `<p class="sec ctlh">Mappe</p><dl class="controls">

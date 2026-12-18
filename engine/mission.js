@@ -10,8 +10,9 @@ import { alive } from './sim.js';
 // Configurazione del nemico della missione, scalata dalla difficoltà (i valori della missione sono per «Veterano»):
 // in missione la differenza di ogni grandezza di DIFF rispetto a «Veterano» vale solo per la quota in
 // MISSION_DIFF[diff] (per esempio rendita a «Comandante»: 1 + (1,3 − 1) × MISSION_DIFF.difficile.inc); a «Veterano»
-// i valori sono quelli della missione. S.ecfg = {label, inc, rs, first, gap, w0, wmax, wstep, build, waves, maxTier, factories, keep};
-// build è true, false o 'repair' (i genieri riparano soltanto, senza piazzare edifici nuovi).
+// i valori sono quelli della missione. S.ecfg = {label, inc, rs, first, gap, w0, wmax, wstep, build, waves, maxTier, factories, keep, air};
+// build è true, false o 'repair' (i genieri riparano soltanto, senza piazzare edifici nuovi); air: il nemico usa aerei e
+// bomba atomica (campo enemy.air della missione, falso se manca: nella campagna il nemico non li usa).
 function enemyConfig(en, diff) {
   const D = DIFF[diff], N = DIFF.normale, waves = en.waves || 'none', K = MISSION_DIFF[diff];
   const ratio = (k, key) => 1 + (D[key] / N[key] - 1) * k;
@@ -22,7 +23,7 @@ function enemyConfig(en, diff) {
     w0: Math.max(1, (en.w0 ?? N.w0) + Math.round((D.w0 - N.w0) * K.waves)),
     wmax: Math.max(1, Math.round((en.wmax ?? N.wmax) * ratio(K.waves, 'wmax'))),
     wstep: en.wstep ?? 2, build: en.build === 'repair' ? 'repair' : !!en.build, waves, maxTier: en.maxTier ?? 4, factories: en.factories ?? 2,
-    keep: en.keep ?? 0,
+    keep: en.keep ?? 0, air: !!en.air,
   };
 }
 // Primo posto libero (con una casella di margine) cercando a spirale attorno al punto (cx, cy) spostato di `fwd`

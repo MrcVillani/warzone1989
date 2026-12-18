@@ -15,6 +15,8 @@ import { runEpicChecks } from './epica.mjs';
 import { runLayoutBChecks, lbLayout } from './layoutb.mjs';
 import { runGraphicsChecks } from './grafica.mjs';
 import { runWeatherChecks } from './meteo.mjs';
+import { runAirChecks } from './aerei.mjs';
+import { runTrialChecks } from './prova.mjs';
 
 // Playwright si carica con require: così vale anche l'installazione globale del sistema.
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
@@ -129,6 +131,14 @@ await runGraphicsChecks({ browser, url, check, todo, profiles: profiles.filter((
 // Meteo e veterani (piano 10): pioggia, nebbia e variabile senza errori, riga «Meteo» ricordata, gallone e grado nel
 // pannello, Macchina di Villo in missione con pulsante «Villo», colpo normale e grosso, carrozziere e ritorno (tests/e2e/meteo.mjs).
 await runWeatherChecks({ browser, url, check, todo, profiles: profiles.filter(([n]) => !only || n === only) });
+// Aerei e bomba atomica (piano 11, fase A): aeroporto e torre contraerea, Rotori, produzione all'aeroporto con la voce
+// del bombardiere, elicottero disegnato, «Sgancia» con clic e mirino ✓, annullo, «Colpirai anche i tuoi», conto alla
+// rovescia, effetto con e senza «riduci movimento», salvataggio con la zona radioattiva, allarme del bombardiere nemico
+// (tests/e2e/aerei.mjs).
+await runAirChecks({ browser, url, check, todo, profiles: profiles.filter(([n]) => !only || n === only) });
+// Versione di prova WZ_TUTTO_SBLOCCATO=1 (tests/e2e/prova.mjs): ricostruisce dist/ e alla fine lo rimette normale,
+// quindi va per ultima.
+await runTrialChecks({ browser, check, profiles: profiles.filter(([n]) => n !== 'telefono-orizzontale' && (!only || n === only)) });
 await browser.close();
 if (known.length) console.log(`\n${known.length} problemi noti (TODO), non bloccanti:\n- ${known.join('\n- ')}`);
 if (failures.length) { console.error(`\n${failures.length} controlli falliti.`); process.exit(1); }

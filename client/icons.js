@@ -65,12 +65,36 @@ const STRUCT_ART = {
     <path d="M25 13.5h14v2.6H25zM25 47.9h14v2.6H25zM13.5 25h2.6v14h-2.6zM47.9 25h2.6v14h-2.6z" fill="#16150f"/>
     <circle cx="32" cy="32" r="10" fill="#5f5c50" stroke="#3f3d34"/><circle cx="32" cy="32" r="5.5" fill="${C.body}" stroke="${C.dark}"/>
     <rect x="34" y="30.3" width="25" height="3.4" fill="#2a2925"/>`],
+  airfield: [96, 96, `${pad(96, 96)}<rect x="4" y="54" width="88" height="29" fill="#3a3a35"/>
+    <path d="M4 55.5h88M4 81.5h88" stroke="#e8e4d4" stroke-width=".9"/>
+    <path d="M7 58v3M7 63v3M7 68v3M7 73v3M7 78v2M89 58v3M89 63v3M89 68v3M89 73v3M89 78v2" stroke="#e8e4d4" stroke-width="5"/>
+    <path d="M30 68.5h4M41 68.5h4M52 68.5h4M63 68.5h4" stroke="#e8e4d4" stroke-width="1"/>
+    <path d="M28 44v6q0 3 6 3" fill="none" stroke="#d8b440" stroke-width="1.2"/>
+    <rect x="7" y="7" width="42" height="34" fill="#9a9584"/><path d="M11 7v34M16 7v34M21 7v34M26 7v34M31 7v34M36 7v34M41 7v34M46 7v34" stroke="#000" stroke-opacity=".18"/>
+    <rect x="7" y="7" width="42" height="3" fill="${C.body}"/><rect x="14" y="38" width="28" height="3" fill="#2a2925"/>
+    <rect x="70" y="9" width="16" height="16" fill="#9a9585" stroke="#5f5b4f"/><circle cx="78" cy="17" r="5.6" fill="#3e5864" stroke="#2c2b26" stroke-width="1.2"/>
+    <circle cx="82" cy="41" r="5.5" fill="#4f4d44"/><ellipse cx="82" cy="41" rx="2.2" ry="8" fill="#e2ddc9" transform="rotate(-30 82 41)"/>`],
+  aatower: [32, 32, `<circle cx="18" cy="19" r="14" fill="#000" opacity=".3"/>
+    <circle cx="16" cy="16" r="12" fill="none" stroke="#9c9271" stroke-width="5" stroke-dasharray="3.8 1.6"/>
+    <circle cx="16" cy="16" r="9" fill="#6f6b5c"/><rect x="11" y="11.5" width="10" height="9" rx="1.5" fill="${C.body}" stroke="${C.dark}"/>
+    <rect x="17" y="13" width="13" height="1.6" fill="#2a2925"/><rect x="17" y="17.4" width="13" height="1.6" fill="#2a2925"/>
+    <rect x="27.5" y="12.6" width="2.6" height="2.4" fill="#1c1c19"/><rect x="27.5" y="17" width="2.6" height="2.4" fill="#1c1c19"/>`],
 };
 // Sagoma dell'edificio, inquadrata nella sua casella: le proporzioni dicono l'ingombro.
 export function structArt(type, cls = 'sart') {
   const a = STRUCT_ART[type]; if (!a) return '';
   return `<svg class="${cls}" viewBox="-2 -2 ${a[0] + 4} ${a[1] + 4}" aria-hidden="true" focusable="false">${a[2]}</svg>`;
 }
+// Simbolo del pericolo radioattivo (per il pulsante «Sgancia» e gli avvisi): tre settori attorno a un disco.
+export const TREFOIL = (cx, cy, r0, r1) => {
+  let d = '';
+  for (const c of [-90, 30, 150]) {
+    const a0 = (c - 30) * Math.PI / 180, a1 = (c + 30) * Math.PI / 180, p = (r, a) => `${(cx + Math.cos(a) * r).toFixed(2)} ${(cy + Math.sin(a) * r).toFixed(2)}`;
+    d += `M${p(r0, a0)}L${p(r1, a0)}A${r1} ${r1} 0 0 1 ${p(r1, a1)}L${p(r0, a1)}A${r0} ${r0} 0 0 0 ${p(r0, a0)}Z`;
+  }
+  return d;
+};
+export const NUKE_ICON = svg('0 0 16 16', `<path class="fill" d="${TREFOIL(8, 8.4, 2.2, 7)}"/><circle cx="8" cy="8.4" r="1.3" class="fill"/>`, 'ic');
 // Il geniere visto dall'alto: autocarro con la gru di servizio (per la tessera del comando).
 export const BUILDER_ART = `<svg class="vart" viewBox="0 0 60 38" aria-hidden="true" focusable="false">
   <rect x="11" y="10" width="38" height="20" rx="2" fill="#000" opacity=".3"/>

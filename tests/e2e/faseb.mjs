@@ -151,10 +151,12 @@ export async function runPhaseBChecks({ browser, url, check, todo = check, profi
           if (D.tier > 1 && !(b.disabled && /da ricercare/.test(small))) out.badLocked.push(`${v} («${small}», ${b.disabled ? 'spento' : 'attivo'})`);
           if (D.tier === 1 && (b.disabled || /da ricercare/.test(small))) out.badFree.push(v);
         }
+        // quante parti ci sono lo dice il motore (telai, propulsioni e armi progettabili); il pannello le mostra tutte
+        out.dom = document.querySelectorAll('#tabbody [data-act="dpart"]').length;
         return out;
       });
-      check(parts.n === 21 && !parts.badLocked.length && !parts.badFree.length,
-        `${name}: in Progetta le ${parts.n} parti oltre il livello I sono spente con «da ricercare», quelle di livello I sono attive${parts.badLocked.length || parts.badFree.length ? ` (sbagliate: ${[...parts.badLocked, ...parts.badFree].join(', ')})` : ''}`);
+      check(parts.n >= 23 && parts.dom === parts.n && !parts.badLocked.length && !parts.badFree.length,
+        `${name}: in Progetta ci sono tutte le ${parts.n} parti del motore (${parts.dom} pulsanti); quelle oltre il livello I sono spente con «da ricercare», quelle di livello I sono attive${parts.badLocked.length || parts.badFree.length ? ` (sbagliate: ${[...parts.badLocked, ...parts.badFree].join(', ')})` : ''}`);
       const fid = await page.evaluate(() => { const E = window.__wz.engine; for (const t of E.TECH) E.S.tech[0][t.id] = true; return __fb.struct('factory'); });
       await page.waitForTimeout(300);
       for (const [k, v] of [['c', 'X'], ['p', 'TR'], ['w', 'HW']]) await press(page, touch, `#tabbody [data-act="dpart"][data-k="${k}"][data-v="${v}"]`);

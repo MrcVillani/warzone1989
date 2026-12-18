@@ -1,16 +1,34 @@
 // Aggiornamento di mezzi ed edifici e passo di simulazione.
-import { TILE, MW, P, E, DIRT, WATER, ROAD, STRUCTS, CHASSIS, WEAPONS, TECH_BY, BUNKER_W, PUMP_RATE, RANKS, RANK_XP, RANK_CALM } from './data.js';
-import { S, terr, emit, ent, makeUnit, canSee, updateFog, speedMul, roadMul, offroadMul, towerWeapon, techSum, enemyCfg, gainXp, weatherTick } from './world.js';
+import { TILE, MW, MH, P, E, DIRT, WATER, ROAD, STRUCTS, CHASSIS, WEAPONS, TECH_BY, BUNKER_W, TOWER_AA, PUMP_RATE, RANKS, RANK_XP, RANK_CALM } from './data.js';
+import { S, terr, emit, ent, makeUnit, canSee, updateFog, speedMul, roadMul, offroadMul, towerWeapon, techSum, enemyCfg, gainXp, weatherTick, canHit } from './world.js';
 import { passable, nearestFree, pathTo, reachMap, reachableAdj } from './path.js';
 import { setIdle, cmdMove } from './orders.js';
 import { edist, nearestEnemy, aimFire, updProj } from './combat.js';
 import { aiTick } from './ai.js';
 import { missionTick, heroTick } from './mission.js';
+import { bomberTick, nukeTick, bomberOut } from './nuke.js';
 import { turnToward, angDiff, ftile, gridRef } from './util.js';
 
+// Volo in linea retta verso il punto (px, py) per gli aerei: niente terreno, strade, fango né blocchi. true = arrivato
+// (entro `near` pixel). Il mezzo resta dentro la mappa.
+export function flyTo(u, px, py, dt, near = 3, sm = speedMul(u.owner)) {
+  const dx = px - u.x, dy = py - u.y, d = Math.hypot(dx, dy);
+  if (d < near) return true;
+  const a = Math.atan2(dy, dx);
+  u.ang = turnToward(u.ang, a, 3.5 * dt);
+  const st = Math.min(d, u.speed * sm * Math.max(0.35, Math.cos(angDiff(u.ang, a))) * dt);
+  u.x = Math.max(0, Math.min(MW * TILE - 1, u.x + dx / d * st)); u.y = Math.max(0, Math.min(MH * TILE - 1, u.y + dy / d * st));
+  u.moving = true;
+  return false;
+}
 export function followPath(u, dt, sm = speedMul(u.owner)) {
   if (!u.path || u.pi >= u.path.length) { u.path = null; return true; }
   const n = u.path[u.pi];
+  if (u.air) {
+    // Aerei: dritti sulla casella d'arrivo, sopra ogni terreno.
+    if (flyTo(u, (n[0] + 0.5) * TILE, (n[1] + 0.5) * TILE, dt, 3, sm)) { u.pi++; if (u.pi >= u.path.length) { u.path = null; return true; } }
+    return false;
+  }
   if (!passable(n[0], n[1], u.water)) {
     const g = u.path[u.path.length - 1]; pathTo(u, (g[0] + 0.5) * TILE, (g[1] + 0.5) * TILE);
     return !u.path;
@@ -90,9 +108,10 @@ export function updUnit(u, dt) {
   // Gli assi si riparano piano da soli quando da RANK_CALM secondi non sparano e non subiscono danni.
   const rg = u.rank ? (RANKS[u.rank] || RANKS[0]).regen : 0;
   if (rg && u.hp < u.max && S.time - (u.fought ?? -1e9) >= RANK_CALM) u.hp = Math.min(u.max, u.hp + u.max * rg * dt);
+  if (u.bomber) { bomberTick(u, dt); return; }
   const w = u.d ? WEAPONS[u.d.w] : null;
   const tx = ftile(u.x), ty = ftile(u.y);
-  if (!passable(tx, ty, u.water)) {
+  if (!u.air && !passable(tx, ty, u.water)) {
     // Il mezzo è finito sotto un edificio appena piazzato: esce verso la casella libera più vicina.
     const f = nearestFree(tx, ty, u.water, 6);
     if (f) { const px = (f[0] + 0.5) * TILE, py = (f[1] + 0.5) * TILE, dx = px - u.x, dy = py - u.y, d = Math.hypot(dx, dy) || 1, st = Math.min(d, 90 * dt); u.x += dx / d * st; u.y += dy / d * st; }
@@ -102,17 +121,17 @@ export function updUnit(u, dt) {
   let t = null;
   if (w) {
     t = ent(u.tgt) || null;
-    if (t && (t.dead || !canSee(u.owner, t))) { t = null; u.tgt = 0; }
+    if (t && (t.dead || !canSee(u.owner, t) || !canHit(w, t))) { t = null; u.tgt = 0; }
     if (u.order.t === 'attack') {
       const ot = ent(u.order.id);
-      if (!ot || ot.dead || !canSee(u.owner, ot)) { setIdle(u); t = null; u.tgt = 0; }
+      if (!ot || ot.dead || !canSee(u.owner, ot) || !canHit(w, ot)) { setIdle(u); t = null; u.tgt = 0; }
       else { t = ot; u.tgt = ot.id; }
     }
     u.scan -= dt;
     if (u.order.t !== 'attack' && u.scan <= 0) {
       u.scan = 0.3 + Math.random() * 0.1;
       const R = (u.order.t === 'move' ? w.range : w.range + 2.5) * TILE;
-      if (!t || edist(u, t) > R) { t = nearestEnemy(u, R, w.minRange); u.tgt = t ? t.id : 0; }
+      if (!t || edist(u, t) > R) { t = nearestEnemy(u, R, w.minRange, w); u.tgt = t ? t.id : 0; }
     }
   }
   const o = u.order, inRange = t && edist(u, t) <= w.range * TILE * 0.92;
@@ -191,17 +210,18 @@ export function pumpRate(owner) { return PUMP_RATE * (1 + techSum(owner, 'pump')
 export function updStruct(s, dt) {
   if (s.built < 1) return;
   if (s.type === 'pump') { S.res[s.owner] += pumpRate(s.owner) * dt; return; }
-  if ((s.type === 'factory' || s.type === 'hq') && s.queue.length) {
+  if ((s.type === 'factory' || s.type === 'hq' || s.type === 'airfield') && s.queue.length) {
     const q = s.queue[0]; q.t += dt;
     if (s.type === 'factory' && Math.random() < dt * 3) emit('fx', { k: 'chimney', x: s.tx * TILE + s.w * TILE - 16, y: s.ty * TILE + 18 });
     if (q.t >= q.total) {
       s.queue.shift();
-      const [x, y] = exitPoint(s);
+      const [x, y] = s.type === 'airfield' ? [s.x, Math.min(MH * TILE - TILE / 2, s.y + s.h * TILE * 0.5 + TILE * 0.5)] : exitPoint(s);
       const u = makeUnit(s.owner, q.d, x, y);
       u.ang = u.tang = Math.PI / 2;
       S.stats.made[s.owner]++;
       emit('unit', { owner: s.owner, id: u.id, x, y });
-      if (s.rally) cmdMove([u], s.rally[0], s.rally[1], s.owner === E); else cmdMove([u], x, y + TILE * 1.5, false);
+      if (u.bomber) bomberOut(u, s);
+      else if (s.rally) cmdMove([u], s.rally[0], s.rally[1], s.owner === E); else cmdMove([u], x, y + TILE * 1.5, false);
     }
   }
   if (s.type === 'lab' && s.rs) {
@@ -212,14 +232,14 @@ export function updStruct(s, dt) {
       if (s.owner === P) emit('toast', { text: `Ricerca completata: ${TECH_BY[id].name}.` });
     }
   }
-  if (s.type === 'tower' || s.type === 'bunker') {
+  if (s.type === 'tower' || s.type === 'bunker' || s.type === 'aatower') {
     if (s.cd > 0) s.cd -= dt;
-    const w = s.type === 'bunker' ? BUNKER_W : towerWeapon(s.owner);
+    const w = s.type === 'bunker' ? BUNKER_W : s.type === 'aatower' ? TOWER_AA : towerWeapon(s.owner);
     let t = ent(s.tgt);
     s.scan -= dt;
-    if (!t || t.dead || edist(s, t) > w.range * TILE || !canSee(s.owner, t)) {
+    if (!t || t.dead || edist(s, t) > w.range * TILE || !canSee(s.owner, t) || !canHit(w, t)) {
       t = null; s.tgt = 0;
-      if (s.scan <= 0) { s.scan = 0.3; t = nearestEnemy(s, w.range * TILE, 0); s.tgt = t ? t.id : 0; }
+      if (s.scan <= 0) { s.scan = 0.3; t = nearestEnemy(s, w.range * TILE, 0, w); s.tgt = t ? t.id : 0; }
     }
     if (t) aimFire(s, t, w, dt, s.type === 'bunker' ? 18 : 12);
   }
@@ -233,12 +253,24 @@ export function updStruct(s, dt) {
     }
   }
 }
+// Gli aerei non si scontrano con i mezzi a terra; tra loro si scostano piano (un quarto della spinta), senza limiti
+// di terreno ma dentro la mappa.
 function separate() {
   const us = S.ents.filter(e => e.kind === 'unit' && !e.dead);
   for (let i = 0; i < us.length; i++) {
     const a = us[i];
     for (let j = i + 1; j < us.length; j++) {
       const b = us[j];
+      if (a.air || b.air) {
+        if (!a.air || !b.air) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, md = (a.rad + b.rad) * 0.85;
+        if (Math.abs(dx) > md || Math.abs(dy) > md) continue;
+        const d = Math.hypot(dx, dy); if (d >= md) continue;
+        const push = (md - d) * 0.125, nx = d > 0.01 ? dx / d : 1, ny = d > 0.01 ? dy / d : 0, X = MW * TILE - 1, Y = MH * TILE - 1;
+        a.x = Math.max(0, Math.min(X, a.x - nx * push)); a.y = Math.max(0, Math.min(Y, a.y - ny * push));
+        b.x = Math.max(0, Math.min(X, b.x + nx * push)); b.y = Math.max(0, Math.min(Y, b.y + ny * push));
+        continue;
+      }
       const dx = b.x - a.x, dy = b.y - a.y, md = (a.rad + b.rad) * 0.85;
       if (Math.abs(dx) > md || Math.abs(dy) > md) continue;
       const d = Math.hypot(dx, dy) || 0.01; if (d >= md) continue;
@@ -267,6 +299,7 @@ export function step(dt) {
   for (const e of S.ents) { if (e.dead) continue; if (e.kind === 'struct') updStruct(e, dt); else updUnit(e, dt); }
   separate();
   updProj(dt);
+  if (S.nukes && S.nukes.length) nukeTick(dt);
   const T = S.timers;
   if ((T.fog -= dt) <= 0) { updateFog(); T.fog = 0.2; }
   if ((T.ai -= dt) <= 0) { aiTick(); T.ai = 0.5; }

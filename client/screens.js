@@ -7,7 +7,7 @@ import {
 import { ui } from './state.js';
 import { startGame, resetClient, closeOverlay, showHelp, closeHelp, toast, fmtTime, ov, randomSeed, togglePause } from './ui.js';
 import { drawMissionMap } from './render.js';
-import { getCampaign, setCampaign, resetCampaign, campaignDiff, setCampaignDiff } from './campaign.js';
+import { getCampaign, setCampaign, resetCampaign, campaignDiff, setCampaignDiff, TRIAL, TRIAL_NOTE } from './campaign.js';
 import { uiSfx } from './audio.js';
 import { musicSting } from './music.js';
 import { mapPref, setMapPref, mapInfo, weatherPref, setWeatherPref, WEATHER_PREFS } from './prefs.js';
@@ -60,7 +60,7 @@ export function showStart() {
         <h2 class="mt" id="mCamp">Operazione Valle Grigia</h2>
         <p class="md">Otto missioni in fila, ognuna con il suo obiettivo. Le ricerche e i progetti passano da una missione all’altra.</p>
         <div class="meter" aria-hidden="true"><i style="width:${(sum.completed / sum.total * 100).toFixed(1)}%"></i></div>
-        <p class="mp">${campInfo}</p>
+        <p class="mp">${campInfo}</p>${TRIAL ? `<p class="mp trial">${esc(TRIAL_NOTE)}</p>` : ''}
         <div class="mact"><button class="primary" id="ovCamp">${campLabel}</button>${sum.completed || sum.unlocked > 1 ? '<button class="btn" id="ovMissions">Missioni</button>' : ''}</div>
       </section>
       <section class="mode" aria-labelledby="mSkirm">

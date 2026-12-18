@@ -15,6 +15,7 @@ import { glow, GLOW_R, GLOW_W, GLOW_G, FB, FB2 } from './light.js';
 import { WIND, NIGHT } from './look.js';
 import { burnK } from './weather.js';
 import { unitDims } from './dims.js';
+import { isAir, isBomber, airAt, airDims, airMuzzle, airWreckTrail, ALT } from './air.js';
 
 const MAXP_RM = 320, MAX_WRECKS = [12, 20, 40, 60], MAX_RUINS = 10;
 // Relitti ed edifici crollati restano sul campo: durata in secondi per livello di qualità (minima … alta).
@@ -33,6 +34,7 @@ export function nearView(x, y, m) { const vw = view.cw / cam.z, vh = view.ch / c
 // Il giocatore vede questo punto? Gli effetti del nemico nella nebbia non si mostrano.
 export function seenAt(x, y) { const tx = ftile(x), ty = ftile(y); return tx >= 0 && ty >= 0 && tx < MW && ty < MH && vis && vis[tx + ty * MW] === 1; }
 const boomKind = e => e.kind || (e.size >= 2 ? 'struct' : Math.abs(e.size - 0.9) < 0.01 ? 'unit' : 'shot');
+let boomEv = null;
 // Mezzo o edificio appena distrutto: è ancora nell'elenco (il motore lo toglie a fine passo), segnato come morto.
 function deadAt(x, y, kind) { for (const e of S.ents) if (e.dead && e.kind === kind && e.x === x && e.y === y) return e; return null; }
 // Scossa dello schermo: solo se accesa nei Comandi, senza «riduci movimento» e non in qualità minima.
@@ -51,11 +53,42 @@ function splash(x, y, size) {
   fxs.fx.push({ k: 'ripple', x, y, life: 1.3, max: 1.3, s: 6 + 5 * size });
   for (let i = 0, n = Math.max(3, 10 * size * dens()); i < n; i++) { const a = Math.random() * 7, v = 10 + Math.random() * 30; addP('spray', x, y, Math.cos(a) * v, Math.sin(a) * v, 0.9 + Math.random() * 0.5, 2 + Math.random() * 2, 60 + Math.random() * 80 * size); }
 }
+// Scoppio in aria (granata della contraerea, razzo o missile che prende un aereo): nuvoletta nera che si allarga,
+// lampo breve, schegge; niente cratere né polvere a terra.
+function airBurst(x, y, size) {
+  if (!nearView(x, y, 80)) return;
+  // la granata scoppia vicino all'aereo, non addosso: il nucleo si sposta un po' (si vede anche sopra la fusoliera)
+  const oa = Math.random() * 7, od = 9 + Math.random() * 14 * size; x += Math.cos(oa) * od; y += Math.sin(oa) * od;
+  const q = dens(), { fx } = fxs;
+  fx.push({ k: 'light', x, y, life: 0.12, max: 0.12, s: 16 * size });
+  if (fxq.q.glow) fx.push({ k: 'flashW', x, y, life: 0.08, max: 0.08, s: 7 * size });
+  fx.push(makeFireball(x, y, 4.5 * size, 0.28, fxq.level <= 1 ? 2 : 3));
+  // nuvoletta nera della granata contraerea: un nucleo denso e qualche sbuffo attorno, che si allarga e resta un po'
+  addP('flak', x, y, 0, -2, 1.3 + Math.random() * 0.5, 4.5 + 2.5 * size);
+  for (let i = 0, n = Math.max(1, Math.round(2 * q * size)); i < n; i++) addP('flak', x + (Math.random() - 0.5) * 10, y + (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12 - 2, 0.9 + Math.random() * 0.6, 2.5 + Math.random() * 2.5 * size);
+  for (let i = 0, n = Math.round(6 * q); i < n; i++) { const a = Math.random() * 7, v = 70 + Math.random() * 90; addP('spark', x, y, Math.cos(a) * v, Math.sin(a) * v, 0.2 + Math.random() * 0.15, 1.1); }
+}
 function boom(x, y, size, kind) {
   const rm = reducedMotion(), q = dens(), Q = fxq.q, lvl = fxq.level, { fx } = fxs;
   if (kind === 'struct') shake(x, y, 6);
   else if (size >= 1.4) shake(x, y, 1.8 * size);
   const wet = kind === 'shot' && isWaterAt(x, y);
+  if (kind === 'unit' && isAir(deadAt(x, y, 'unit'))) {
+    // aereo abbattuto: esplode in aria e il relitto precipita girando, con la scia di fumo, poi brucia a terra
+    const u = deadAt(x, y, 'unit'), v = poseOf(u.id), big = isBomber(u), dm = airDims(u);
+    while (fxs.wrecks.length >= MAX_WRECKS[lvl]) fxs.wrecks.shift();
+    const dur = big ? 2.2 : 1.1;
+    fxs.wrecks.push({ x: v ? v.x : x, y: v ? v.y : y, a: v ? v.a : u.ang || 0, L: dm.L, W: dm.W, tr: 0, ta: 0, tx: 0, tl: 0, t: 0, life: WRECK_LIFE[lvl] * (big ? 1.6 : 1), ph: Math.random() * 6, fly: null, burn: 0.3 * burnK(), rank: u.rank || 0, owner: u.owner,
+      air: { alt0: big ? ALT.bomber : ALT.heli, dur, spin: rm ? 0 : (big ? 0.4 : 3.2) * (Math.random() < 0.5 ? -1 : 1), bomber: big, landed: false, size: big ? 2.2 : 1.1 } });
+    shake(x, y, big ? 5 : 2);
+    if (nearView(x, y, 160)) {
+      airBurst(x, y, big ? 2.4 : 1.5);
+      fx.push(makeFireball(x, y, (big ? 16 : 9), big ? 1.2 : 0.8, lvl <= 1 ? 3 : 6));
+      for (let i = 0, nd = Math.round((big ? 18 : 8) * q); i < nd; i++) { const a = Math.random() * 7, vv = 40 + Math.random() * 80; addP('debris', x, y, Math.cos(a) * vv, Math.sin(a) * vv, 1.4 + Math.random() * 0.6, 1.3 + Math.random() * 1.6, 40 + Math.random() * 60); }
+    }
+    return;
+  }
+  if (kind === 'shot' && airAt(x, y, boomEv)) { airBurst(x, y, size); return; }
   if (kind === 'unit') {
     // relitto con la sagoma del mezzo: brucia, poi annerisce e sbiadisce; la torretta salta in aria e ricade
     const u = deadAt(x, y, 'unit'), v = u && poseOf(u.id), sh = wreckShape(u), a = v ? v.a : u ? u.ang : Math.random() * 7;
@@ -121,6 +154,7 @@ function boom(x, y, size, kind) {
 const MZ = {
   MG: ['mg', 1, 0.06], HMG: ['hmg', 1, 0.07], CN: ['cn', 1, 0.1], CN75: ['cn', 1.25, 0.11], CN105: ['cn', 1.5, 0.12],
   HW: ['cn', 1.75, 0.14], RK: ['rk', 1, 0.09], AT: ['rk', 1.1, 0.1], MRL: ['rk', 1.35, 0.11], MO: ['mo', 1, 0.09], FL: ['fl', 1, 0.08],
+  AA: ['hmg', 1.25, 0.08],
 };
 // La direzione si ricava dal tiratore più vicino alla bocca dell'arma; la vampa sta in cima alla canna disegnata,
 // segue il mezzo dove è disegnato (posizione ammorbidita) e la torretta rincula.
@@ -129,16 +163,17 @@ function muzzle(ev) {
   const w = ev.w || (ev.s <= 3 ? 'MG' : 'CN'), [st, sc, life] = MZ[w] || MZ.CN;
   let a = Math.random() * 7, bd = 900, who = null;
   for (const s of S.ents) {
-    if (s.dead || (ev.owner != null && s.owner !== ev.owner) || (s.kind === 'struct' && s.type !== 'tower' && s.type !== 'bunker')) continue;
+    if (s.dead || (ev.owner != null && s.owner !== ev.owner) || (s.kind === 'struct' && s.type !== 'tower' && s.type !== 'bunker' && s.type !== 'aatower')) continue;
     const dx = ev.x - s.x, dy = ev.y - s.y; if (dx > 34 || dx < -34 || dy > 34 || dy < -34) continue;
     const d = dx * dx + dy * dy; if (d < bd && d > 4) { bd = d; a = Math.atan2(dy, dx); who = s; }
   }
   let x = ev.x, y = ev.y;
   if (who) {
     const v = who.kind === 'unit' && poseOf(who.id), cx = v ? v.x : who.x, cy = v ? v.y : who.y;
-    const tw = who.kind === 'unit' ? null : who.type === 'bunker' ? 'CN75' : towerWeapon(who.owner).key;
-    const reach = who.kind === 'unit' ? (who.d ? (WEAPON_REACH[who.d.w] || 12) * (TURRET_SC[who.d.c] || 1) : 0) : (WEAPON_REACH[tw] || 12) * (tw === 'CN75' ? (who.type === 'bunker' ? 1.1 : 1) : 1.15);
-    if (reach && w !== 'FL') { x = cx + Math.cos(a) * reach; y = cy + Math.sin(a) * reach; }
+    const tw = who.kind === 'unit' ? null : who.type === 'bunker' ? 'CN75' : who.type === 'aatower' ? 'AA' : towerWeapon(who.owner).key;
+    const reach = who.kind === 'unit' ? (who.d ? (WEAPON_REACH[who.d.w] || 12) * (TURRET_SC[who.d.c] || 1) : 0) : (WEAPON_REACH[tw] || 12) * (tw === 'CN75' ? (who.type === 'bunker' ? 1.1 : 1) : who.type === 'aatower' ? 1.15 * Math.min(who.w || 1, who.h || 1) : 1.15);
+    if (isAir(who) && !isBomber(who)) [x, y] = airMuzzle(who, cx, cy, v ? v.a : who.ang, a);
+    else if (reach && w !== 'FL') { x = cx + Math.cos(a) * reach; y = cy + Math.sin(a) * reach; }
     else if (v) { x += v.x - who.x; y += v.y - who.y; }
     if (!reducedMotion()) kick(who.id, RECOIL[w] || 0, clock());
   }
@@ -150,7 +185,7 @@ function muzzle(ev) {
   }
   const c = Math.cos(a), s = Math.sin(a), q = fxq.q.dens;
   // bossoli che saltano dal fianco del mezzo e rimbalzano
-  if (fxq.q.casings && who && who.kind === 'unit' && (st === 'mg' || st === 'hmg' || st === 'cn') && maybe(q * (st === 'mg' ? 0.5 : 1))) {
+  if (fxq.q.casings && who && who.kind === 'unit' && !isAir(who) && (st === 'mg' || st === 'hmg' || st === 'cn') && maybe(q * (st === 'mg' ? 0.5 : 1))) {
     const sd = Math.random() < 0.5 ? -1 : 1, v = poseOf(who.id), ux = v ? v.x : who.x, uy = v ? v.y : who.y;
     addP('casing', ux - s * sd * 4, uy + c * sd * 4, -s * sd * (40 + Math.random() * 30) - c * 10, c * sd * (40 + Math.random() * 30) - s * 10, 1.4, st === 'cn' ? 1.8 : 1.1, 50 + Math.random() * 40);
   }
@@ -170,12 +205,21 @@ function muzzle(ev) {
 export function spawnFx(e) {
   const { fx } = fxs;
   switch (e.k) {
-    case 'boom': { const kind = boomKind(e); if (kind === 'shot' ? seenAt(e.x, e.y) : (e.owner === P || seenAt(e.x, e.y))) boom(e.x, e.y, e.size, kind); break; }
+    case 'boom': {
+      const kind = boomKind(e); boomEv = e;
+      // scoppio in aria: lo sa anche il suono (fxSound arriva subito dopo)
+      if (kind === 'shot' && airAt(e.x, e.y, e)) e.inAir = true;
+      if (kind === 'shot' ? seenAt(e.x, e.y) : (e.owner === P || seenAt(e.x, e.y))) boom(e.x, e.y, e.size, kind);
+      boomEv = null; break;
+    }
     case 'scorch': scorchMark(e.x, e.y, e.r, 0.45); break;
     case 'flash': if (e.owner === P || seenAt(e.x, e.y)) muzzle(e); break;
     case 'tracer': if (nearView(e.x1, e.y1, 80)) fx.push({ k: 'tracer', x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, life: 0.07, max: 0.07 }); break;
     case 'hit':
       if (!nearView(e.x, e.y, 40)) break;
+      // contraerea: scoppio nero in aria sul bersaglio
+      if (e.flak) { airBurst(e.x, e.y, 0.8); break; }
+      if (airAt(e.x, e.y, e)) { if (fxq.q.glow) fx.push({ k: 'light', x: e.x, y: e.y, life: 0.07, max: 0.07, s: 10 }); for (let i = 0, n = Math.round(5 * fxq.q.dens); i < n; i++) { const a = Math.random() * 7, v = 60 + Math.random() * 110; addP('spark', e.x, e.y, Math.cos(a) * v, Math.sin(a) * v, 0.22 + Math.random() * 0.15, 1.1); } break; }
       if (isWaterAt(e.x, e.y)) { if (maybe(fxq.q.dens + 0.3)) splash(e.x, e.y, 0.4); break; }
       fx.push({ k: 'ring', x: e.x, y: e.y, life: 0.2, max: 0.2, s: 8 });
       if (fxq.q.glow) fx.push({ k: 'light', x: e.x, y: e.y, life: 0.08, max: 0.08, s: 12 });
@@ -221,7 +265,7 @@ export function unitSpawned(d) {
   if (d.x != null) {
     let door = null, bd = (TILE * 3) ** 2;
     for (const s of S.ents) {
-      if (s.dead || s.kind !== 'struct' || s.owner !== d.owner || (s.type !== 'factory' && s.type !== 'hq')) continue;
+      if (s.dead || s.kind !== 'struct' || s.owner !== d.owner || (s.type !== 'factory' && s.type !== 'hq' && s.type !== 'airfield')) continue;
       const dx = d.x - s.x, dy = d.y - (s.ty + s.h) * TILE, dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; door = s; }
     }
     if (door) openDoor(door.id, clock());
@@ -259,7 +303,11 @@ export function updParts(dt) {
     const dr = DRIFT[p.k];
     // fumo e polvere vanno col vento, sempre di più man mano che salgono
     if (dr) { p.x += WIND.x * dr * dt * (1.4 - p.life / p.max); p.y += WIND.y * dr * dt; }
-    if (p.k === 'debris' || p.k === 'casing' || p.k === 'spray') {
+    if (p.k === 'ash') {
+      // cenere: scende piano dalla quota z e si posa, poi sbiadisce
+      if (p.z > 0) { p.z += p.vz * dt; if (p.z < 0) p.z = 0; } else { p.vx *= damp; p.vy *= damp; }
+    } else if (p.k === 'flak') { p.vx *= damp ** 0.3; p.vy *= damp ** 0.3; }
+    else if (p.k === 'debris' || p.k === 'casing' || p.k === 'spray') {
       // detriti, bossoli e schizzi: cadono, rimbalzano un paio di volte, poi restano fermi e sbiadiscono
       p.z += p.vz * dt; p.vz -= 340 * dt;
       if (p.z < 0) {
@@ -281,6 +329,12 @@ export function updParts(dt) {
     w.t += dt; if (w.t >= w.life) continue;
     fxs.wrecks[j++] = w;
     if (!nearView(w.x, w.y, 40)) continue;
+    if (w.air) {
+      airWreckTrail(w, dt, q);
+      // tocca terra: esplosione, cratere e polvere
+      if (!w.air.landed && w.t >= w.air.dur) { w.air.landed = true; if (isWaterAt(w.x, w.y)) splash(w.x, w.y, w.air.size); else { craterMark(w.x, w.y, w.air.bomber ? 26 : 12); fxs.fx.push(makeFireball(w.x, w.y, w.air.bomber ? 18 : 9, 0.9, fxq.level <= 1 ? 3 : 6)); dust(w.x, w.y, w.air.bomber ? 24 : 8, w.air.bomber ? 14 : 6, w.air.bomber ? 1.6 : 1); shake(w.x, w.y, w.air.bomber ? 6 : 2.5); } }
+      if (w.t < w.air.dur) continue;
+    }
     const burning = w.t < w.life * (w.burn || 0.3);
     if (w.t < w.life * 0.7 && Math.random() < dt * (burning ? 6 : 2.5) * q) addP('dsmoke', w.x + (Math.random() - 0.5) * 6, w.y - 4, (Math.random() - 0.5) * 6, -22 - Math.random() * 14, 2.6 + Math.random(), 3.4 + Math.random() * 2);
     if (burning && Math.random() < dt * 9 * q) addP('fire', w.x + (Math.random() - 0.5) * 8, w.y + (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 8, -12 - Math.random() * 12, 0.45, 2.2);
@@ -315,7 +369,7 @@ export function updParts(dt) {
   const ex = fxq.q.exhaust * (rm ? 0.5 : 1);
   for (const e of S.ents) {
     if (e.dead || !nearView(e.x, e.y, 40)) continue;
-    if (ex && e.kind === 'unit' && !e.builder) {
+    if (ex && e.kind === 'unit' && !e.builder && !isAir(e)) {
       const v = poseOf(e.id), acc = v && v.acc > 20, mv = v && v.spd > 5;
       // lo scarico grosso del veterano sbuffa di più, il doppio scarico dell'asso ancora di più e da tutti e due i tubi
       const rk = e.rank || 0, rx = rk >= 3 ? 2.6 : rk >= 2 ? 1.5 : 1;
@@ -355,6 +409,17 @@ function puff(rgb, night) {
 const SMOKE = [92, 90, 82], DARK = [40, 37, 34], DUST = [150, 130, 96], EXH = [150, 156, 160], SPRAY = [220, 232, 236];
 const sp = (g, img, x, y, r, a) => { if (a <= 0.01 || r <= 0) return; g.globalAlpha = a > 1 ? 1 : a; g.drawImage(img, x - r, y - r, r * 2, r * 2); };
 // Fumo, polvere, scarichi, detriti, bossoli, schizzi, scie, funghi e cerchi nell'acqua (modalità normale).
+// Scoppi della contraerea: si disegnano in aria, sopra gli aerei (render.js, dopo drawAir).
+export function drawFlak(g, inView, night) {
+  let DS = null;
+  for (const p of fxs.parts) {
+    if (p.k !== 'flak' || !inView(p.x, p.y, 30)) continue;
+    const k = p.life / p.max;
+    DS = DS || puff(DARK, night);
+    sp(g, DS, p.x, p.y, p.s * (0.7 + 1.2 * (1 - k)), 0.8 * Math.min(1, k * 2));
+  }
+  g.globalAlpha = 1;
+}
 export function drawSmoke(g, inView, night) {
   const SM = puff(SMOKE, night), DS = puff(DARK, night), DU = puff(DUST, night), EX = puff(EXH, night), WA = puff(SPRAY, night);
   for (const p of fxs.parts) {
@@ -375,6 +440,7 @@ export function drawSmoke(g, inView, night) {
         sp(g, WA, p.x, p.y - p.z, p.s * (1.4 - k * 0.4), 0.6 * k); break;
       case 'wake': g.globalAlpha = 0.4 * k; g.strokeStyle = '#d2e6e8'; g.lineWidth = 1; g.beginPath(); g.arc(p.x, p.y, p.s * (3 - 2 * k), 0, 7); g.stroke(); break;
       case 'rspark': g.globalAlpha = k; g.fillStyle = k > 0.5 ? '#e4fff2' : '#7fe6c0'; g.fillRect(p.x, p.y, p.s, p.s); break;
+      case 'ash': g.globalAlpha = Math.min(1, k * 2) * 0.8; g.fillStyle = night ? '#8a8a92' : p.s > 1.5 ? '#3d3935' : '#6b665e'; g.fillRect(p.x, p.y - p.z, p.s, p.s * 0.8); break;
     }
   }
   for (const f of fxs.fx) {

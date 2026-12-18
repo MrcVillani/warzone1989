@@ -3,14 +3,14 @@
 // (il fumo nasce dall'evento «chimney» del motore), luci di segnalazione che lampeggiano, ombra proiettata dal sole.
 // Il corpo fisso si disegna una volta per tipo, lato e scala su una tela fuori schermo; a ogni fotogramma si aggiungono
 // le parti che si muovono (radar, bilanciere, gru, porte, torrette) e le luci. Crollo a fasi e macerie. Solo disegno.
-import { TILE, mulberry32, clamp, towerWeapon } from '../engine/index.js';
+import { TILE, S, mulberry32, clamp, towerWeapon } from '../engine/index.js';
 import { PAL } from './state.js';
 import { SUN, NIGHT } from './look.js';
 import { bevelBox, insignia, shade, towerTurret } from './vehicles.js';
 import { doorOpen, recoil, drawSite, makeRubble } from './anim.js';
 
 // Altezza degli edifici (pixel del mondo) per la lunghezza dell'ombra.
-const HEIGHT = { hq: 14, factory: 16, lab: 11, tower: 7, bunker: 9, depot: 8, pump: 6 };
+const HEIGHT = { hq: 14, factory: 16, lab: 11, tower: 7, bunker: 9, depot: 8, pump: 6, airfield: 3, aatower: 7 };
 function convex(points) {
   const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   const lo = [], up = [];
@@ -38,7 +38,7 @@ function concrete(g, x, y, w, h, base, r) {
 // Corpo fisso dell'edificio in coordinate locali (0, 0 in alto a sinistra).
 function body(g, type, owner, w, h) {
   const col = PAL[owner], ll = [-SUN.sx, -SUN.sy, SUN.el], r = mulberry32(type.length * 31 + owner * 7);
-  if (type !== 'pump' && type !== 'tower') { bevelBox(g, 2, 2, w - 4, h - 4, 2, '#77725f', ll); concrete(g, 4, 4, w - 8, h - 8, '#7a7562', r); }
+  if (type !== 'pump' && type !== 'tower' && type !== 'aatower') { bevelBox(g, 2, 2, w - 4, h - 4, 2, '#77725f', ll); concrete(g, 4, 4, w - 8, h - 8, '#7a7562', r); }
   switch (type) {
     case 'hq': {
       bevelBox(g, 10, 10, w - 28, h - 30, 3, col.body, ll);
@@ -109,6 +109,23 @@ function body(g, type, owner, w, h) {
       for (const [x, y] of [[w - 16, h - 14], [w - 10, h - 14]]) bevelBox(g, x, y, 5, 5, 1, '#6e5a3a', ll);
       break;
     }
+    case 'airfield': airfieldBody(g, owner, w, h, ll, r); break;
+    case 'aatower': {
+      // postazione circolare: sacchi di sabbia attorno, piattaforma di cemento, casse delle munizioni
+      const cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 1.5;
+      g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.arc(cx + 2, cy + 3, R + 1, 0, 7); g.fill();
+      for (let i = 0; i < 14; i++) {
+        const a = i / 14 * Math.PI * 2, b = clamp(0.55 + 0.52 * (Math.cos(a) * ll[0] + Math.sin(a) * ll[1]) + 0.35 * ll[2], 0.35, 1.4);
+        g.save(); g.translate(cx + Math.cos(a) * (R - 2.6), cy + Math.sin(a) * (R - 2.6)); g.rotate(a + Math.PI / 2);
+        g.fillStyle = shade(i % 2 ? '#8f8466' : '#a0957a', b); g.beginPath(); g.ellipse(0, 0, 3.6, 2.4, 0, 0, 7); g.fill();
+        g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 0.35; g.beginPath(); g.moveTo(-2.8, 0); g.lineTo(2.8, 0); g.stroke(); g.restore();
+      }
+      const pg = g.createRadialGradient(cx - 2, cy - 2, 1, cx, cy, R - 4); pg.addColorStop(0, '#8a8676'); pg.addColorStop(1, '#5d5a4e');
+      g.fillStyle = pg; g.beginPath(); g.arc(cx, cy, R - 4.6, 0, 7); g.fill();
+      g.strokeStyle = col.body; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, R - 5.2, 0, 7); g.stroke();
+      g.fillStyle = '#4f5a3a'; g.fillRect(cx - R + 5, cy + R - 9, 3, 2.2); g.fillRect(cx - R + 5, cy + R - 12, 3, 2.2);
+      break;
+    }
     case 'pump': {
       g.fillStyle = 'rgba(14,12,9,0.9)'; g.beginPath(); g.ellipse(w / 2, h / 2, 14, 12, 0, 0, 7); g.fill();
       g.fillStyle = 'rgba(120,95,150,0.22)'; g.beginPath(); g.ellipse(w / 2 - 4, h / 2 + 3, 6, 2.5, 0.3, 0, 7); g.fill();
@@ -118,6 +135,53 @@ function body(g, type, owner, w, h) {
     }
   }
 }
+// Aeroporto: pista d'asfalto con la segnaletica (soglie a tasti, numeri senza cifre, mezzeria tratteggiata, zone di
+// contatto), bordi con le luci, hangar ad arco con la porta verso la pista, piazzale con la linea di rullaggio
+// gialla, torre di controllo con la cabina vetrata. Il radar e la manica a vento si muovono (moving).
+const AF = { ry: 0.56, rh: 0.3 };
+function airfieldBody(g, owner, w, h, ll, r) {
+  const col = PAL[owner], y0 = h * AF.ry, rh = h * AF.rh, x0 = 4, x1 = w - 4;
+  // pista
+  g.fillStyle = '#3a3a35'; g.fillRect(x0, y0, x1 - x0, rh);
+  for (let i = 0; i < (x1 - x0) * rh / 5; i++) { g.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,240,0.05)'; g.fillRect(x0 + r() * (x1 - x0), y0 + r() * rh, 1, 1); }
+  g.fillStyle = 'rgba(20,18,14,0.35)'; for (let i = 0; i < 5; i++) g.fillRect(x0 + 14 + r() * (x1 - x0 - 28), y0 + rh * (0.3 + r() * 0.4), 6 + r() * 8, 1.2); // segni di gomma
+  g.fillStyle = '#e8e4d4';
+  g.fillRect(x0, y0 + 1, x1 - x0, 0.8); g.fillRect(x0, y0 + rh - 1.8, x1 - x0, 0.8);
+  for (const [xa, dir] of [[x0 + 2, 1], [x1 - 2, -1]]) {
+    for (let i = 0; i < 6; i++) g.fillRect(dir > 0 ? xa : xa - 6, y0 + 3.2 + i * (rh - 6.4) / 6, 6, (rh - 6.4) / 6 * 0.55);
+    // zone di contatto: due coppie di barre più avanti
+    for (const off of [13, 20]) { const xb = xa + dir * off - (dir > 0 ? 0 : 4); g.fillRect(xb, y0 + rh * 0.22, 4, 1.4); g.fillRect(xb, y0 + rh * 0.78 - 1.4, 4, 1.4); }
+  }
+  for (let x = x0 + 30; x < x1 - 32; x += 7) g.fillRect(x, y0 + rh / 2 - 0.45, 4, 0.9);
+  // supporti delle luci lungo i bordi
+  g.fillStyle = '#56564e'; for (let x = x0 + 3; x < x1; x += 8) { g.fillRect(x - 0.6, y0 - 1.2, 1.2, 1.2); g.fillRect(x - 0.6, y0 + rh, 1.2, 1.2); }
+  // piazzale: linea di rullaggio gialla dall'hangar alla pista
+  g.strokeStyle = '#d8b440'; g.lineWidth = 0.9; g.beginPath(); g.moveTo(28, 44); g.lineTo(28, y0 - 4); g.quadraticCurveTo(28, y0 - 1, 34, y0 - 1); g.stroke();
+  // hangar ad arco: lamiera ondulata che prende la luce da un lato, nervature, porta scura verso la pista
+  const hx = 7, hy = 7, hw = 42, hh = 34;
+  g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(hx + 2, hy + 3, hw, hh);
+  const hg = g.createLinearGradient(hx, 0, hx + hw, 0);
+  hg.addColorStop(0, shade('#8c8778', 0.55 - 0.3 * ll[0])); hg.addColorStop(0.35, shade('#8c8778', 1.2)); hg.addColorStop(0.65, shade('#8c8778', 1.05)); hg.addColorStop(1, shade('#8c8778', 0.55 + 0.3 * ll[0]));
+  g.fillStyle = hg; g.fillRect(hx, hy, hw, hh);
+  g.fillStyle = 'rgba(0,0,0,0.1)'; for (let x = hx + 1; x < hx + hw; x += 1.6) g.fillRect(x, hy, 0.6, hh);
+  g.fillStyle = 'rgba(0,0,0,0.25)'; for (let y = hy + 7; y < hy + hh; y += 8) g.fillRect(hx, y, hw, 0.7);
+  g.fillStyle = col.body; g.fillRect(hx, hy, hw, 2.6); insignia(g, owner, hx + hw / 2, hy + hh / 2 - 2, 4.4);
+  g.fillStyle = 'rgba(120,70,40,0.25)'; g.fillRect(hx + 30, hy + 12, 4, 5);
+  // torre di controllo: base, ballatoio, cabina vetrata ottagonale con il riflesso
+  const tx = w - 26, ty = 9;
+  g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(tx + 3, ty + 3, 16, 16);
+  bevelBox(g, tx, ty, 16, 16, 2, '#9a9585', ll);
+  const cx = tx + 8, cy = ty + 8, oct = rad => { g.beginPath(); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; g[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * rad, cy + Math.sin(a) * rad); } g.closePath(); };
+  oct(6.4); g.fillStyle = '#2c2b26'; g.fill();
+  const cg = g.createLinearGradient(cx - 5, cy - 5, cx + 5, cy + 5); cg.addColorStop(0, '#5f7f8e'); cg.addColorStop(1, '#1c2a33');
+  oct(5.4); g.fillStyle = cg; g.fill(); oct(3.2); g.fillStyle = shade('#9a9585', 0.9); g.fill();
+  g.fillStyle = 'rgba(230,244,250,0.6)'; g.fillRect(cx - 4.6, cy - 2.4, 1, 3);
+  // basamento del radar
+  g.fillStyle = '#4f4d44'; g.beginPath(); g.arc(w - 14, 41, 5.5, 0, 7); g.fill(); g.fillStyle = '#6a675c'; g.beginPath(); g.arc(w - 14, 41, 2.4, 0, 7); g.fill();
+  // carrello del carburante e fusti sul piazzale
+  bevelBox(g, 56, 14, 9, 5, 1, '#6e5a3a', ll); for (const [fx, fy] of [[58, 24], [61.5, 24], [58, 27.5]]) { g.fillStyle = '#4f5a3a'; g.beginPath(); g.arc(fx, fy, 1.5, 0, 7); g.fill(); }
+}
+
 const bodies = new Map();
 // Corpo già pronto per tipo, lato e scala; tinted = tinta della luna cotta (notte senza tela della luce).
 function bodyOf(s, k, tinted) {
@@ -165,6 +229,22 @@ function moving(g, s, t, now, live, k, aq, night) {
     g.fillStyle = '#33322c'; g.beginPath(); g.arc(0, 0, 4, 0, 7); g.fill(); g.fillStyle = col.light; g.fillRect(0, -1.5, 20, 3); g.restore();
   } else if (s.type === 'lab') {
     if (live && s.rs && Math.sin(t * 5) > 0) { g.fillStyle = '#9fd6c8'; g.beginPath(); g.arc(x0 + w - 10.5, y0 + 9.5, 2, 0, 7); g.fill(); }
+  } else if (s.type === 'airfield') {
+    // radar che gira sulla sua base, manica a vento che ondeggia, porta dell'hangar che si apre quando esce un aereo
+    g.save(); g.translate(x0 + w - 14, y0 + 41); g.rotate((live ? t * 1.8 : 0) + ph);
+    g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(SUN.sx * 3, SUN.sy * 3, 2.4, 8, 0, 0, 7); g.fill();
+    g.fillStyle = '#e2ddc9'; g.beginPath(); g.ellipse(0, 0, 2.2, 8, 0, 0, 7); g.fill(); g.strokeStyle = '#8f8a78'; g.lineWidth = 0.4; g.beginPath(); g.moveTo(0, -7.6); g.lineTo(0, 7.6); g.stroke();
+    g.fillStyle = '#33322c'; g.fillRect(0, -0.8, 5, 1.6); g.restore();
+    const sx = x0 + w - 7, sy = y0 + h * AF.ry - 5, wa = Math.atan2(4, 15) + (live ? Math.sin(t * 2.3 + ph) * 0.25 : 0);
+    g.fillStyle = '#2a2925'; g.beginPath(); g.arc(sx, sy, 0.8, 0, 7); g.fill();
+    g.save(); g.translate(sx, sy); g.rotate(wa);
+    for (let i = 0; i < 3; i++) { g.fillStyle = i % 2 ? '#f2ede0' : '#e8692e'; g.beginPath(); g.moveTo(i * 2.2, -1.3 + i * 0.25); g.lineTo(i * 2.2 + 2.2, -1.05 + i * 0.25); g.lineTo(i * 2.2 + 2.2, 1.05 - i * 0.25); g.lineTo(i * 2.2, 1.3 - i * 0.25); g.closePath(); g.fill(); }
+    g.restore();
+    if (live) door(g, s, x0 + 28, y0 + 38, 14, 3, now);
+  } else if (s.type === 'aatower') {
+    const tw = towerTurret('AA', s.owner, 1.15 * Math.min(s.w, s.h), s.tang || 0, k, aq, night), rec = live ? recoil(s.id, now) : 0, a = s.tang || 0;
+    g.save(); g.translate(cx - Math.cos(a) * rec, cy - Math.sin(a) * rec); g.rotate(a);
+    g.drawImage(tw.c, tw.x, tw.y, tw.w, tw.h); g.restore();
   } else if (s.type === 'tower' || s.type === 'bunker') {
     const wk = s.type === 'bunker' ? 'CN75' : towerWeapon(s.owner).key, sc = s.type === 'bunker' ? 1.1 : wk === 'CN75' ? 1 : 1.15;
     const tw = towerTurret(wk, s.owner, sc, s.tang, k, aq, night), rec = live ? recoil(s.id, now) : 0;
@@ -179,11 +259,22 @@ export function beacons(s, t) {
   if (s.type === 'hq') return [[x0 + w - 12, y0 + 10, Math.sin(t * 3 + ph) > 0.6 ? 1 : 0.15, '#ff5040']];
   if (s.type === 'factory') return [[x0 + w - 16, y0 + 12, Math.sin(t * 2.4 + ph) > 0.5 ? 1 : 0.15, '#ff5040'], [x0 + 8, y0 + s.h * TILE - 10, 0.8, '#ffd27a']];
   if (s.type === 'lab') return [[x0 + w - 9, y0 + 9, s.rs ? (Math.sin(t * 5) > 0 ? 1 : 0.2) : 0.3, '#9fe6d0']];
+  if (s.type === 'airfield') {
+    // rosso fisso in cima alla torre; di notte le luci della pista: bianche sui bordi, verdi e rosse in testata, e
+    // il lampeggio che corre verso la soglia
+    const out = [[x0 + w - 18, y0 + 11, Math.sin(t * 2 + ph) > 0.4 ? 1 : 0.2, '#ff5040']];
+    if (!(S && S.night)) return out;
+    const ry = y0 + s.h * TILE * AF.ry, rh = s.h * TILE * AF.rh, run = Math.floor(t * 8) % 8;
+    for (let x = x0 + 7, i = 0; x < x0 + w - 4; x += 8, i++) { out.push([x, ry - 0.6, 0.75, '#fff2c8'], [x, ry + rh + 0.6, 0.75, '#fff2c8']); if (i === run) out.push([x, ry + rh / 2, 1, '#ffffff']); }
+    for (let k = 0; k < 4; k++) { out.push([x0 + 4.5, ry + 3 + k * (rh - 6) / 3, 0.9, '#6dff8c'], [x0 + w - 4.5, ry + 3 + k * (rh - 6) / 3, 0.9, '#ff5040']); }
+    return out;
+  }
   return [];
 }
 // Finestre accese di notte (rettangoli in coordinate locali dell'edificio).
 export const WINDOWS = {
   hq: [[14, 14, 2.5, 2.5], [22, 14, 2.5, 2.5], [30, 14, 2.5, 2.5], [14, 66, 2.5, 2.5], [56, 66, 2.5, 2.5]],
+  airfield: [[72.5, 14.5, 7, 1.2], [72.5, 20.5, 7, 1.2], [9, 40, 6, 1.4]],
   factory: [[18, 10, 2, 22], [34, 10, 2, 22], [50, 10, 2, 22], [66, 10, 2, 22]], lab: [[30, 30, 4, 4]], depot: [[12, 12, 3, 3], [48, 48, 3, 3]],
 };
 

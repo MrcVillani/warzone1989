@@ -1,14 +1,14 @@
 // Contenuto del cassetto nella disposizione B (telefono e schermi bassi): tessere grandi al posto delle righe del
 // pannello del computer. Stessi pulsanti (data-act) e stesse regole del motore: cambia solo come si presentano.
 import {
-  P, CHASSIS, PROPS, WEAPONS, STRUCTS, BUILD_ORDER, TECH, TECH_BY, BUILDER, TIERS, TIER_GATE, FAMILIES,
-  S, dStats, designName, tierAvail, tierDone, tierCap, techBlockReason, towerWeapon,
+  P, CHASSIS, PROPS, WEAPONS, STRUCTS, BUILD_ORDER, TECH, TECH_BY, BUILDER, TIERS, TIER_GATE, FAMILIES, NUKE,
+  S, dStats, designName, tierAvail, tierDone, tierCap, techBlockReason, towerWeapon, bomberBlockReason,
 } from '../engine/index.js';
 import { ui, PAL } from './state.js';
 import { selUnits } from './selection.js';
 import { drawVehicle, vehicleExtent } from './render.js';
 import { structArt, BUILDER_ART } from './icons.js';
-import { esc, dec, producers, prodLabel, partReady, rangeTxt, tierOpen, curProducer } from './ui.js';
+import { esc, dec, producers, prodLabel, partReady, rangeTxt, tierOpen, curProducer, flies } from './ui.js';
 
 const sameD = (a, b) => a && b && a.c === b.c && a.p === b.p && a.w === b.w;
 const veh = d => `<canvas class="vc" width="128" height="80" data-veh="${d.c},${d.p},${d.w}"></canvas>`;
@@ -43,9 +43,9 @@ export function tilesProd() {
   const ps = producers();
   if (!ps.length) return '<p class="hint">Non hai né un comando né una fabbrica.</p>';
   const cur = curProducer(ps);
-  const state = p => p.built < 1 ? 'cantiere' : p.queue.length ? `${p.queue.length} in coda` : p.type === 'hq' ? 'libero' : 'libera';
+  const state = p => p.built < 1 ? 'cantiere' : p.queue.length ? `${p.queue.length} in coda` : p.type === 'factory' ? 'libera' : 'libero';
   let h = `<div class="chips pchips">${ps.map(p => `<button class="chip ${p === cur ? 'on' : ''}" data-act="producer" data-id="${p.id}">${prodLabel(p)} <small>· ${state(p)}</small></button>`).join('')}</div>`;
-  if (cur.built < 1) return h + '<p class="hint">Questa fabbrica è ancora in costruzione. Mandaci un geniere per finirla.</p>';
+  if (cur.built < 1) return h + `<p class="hint">${cur.type === 'airfield' ? 'Questo aeroporto' : 'Questa fabbrica'} è ancora in costruzione. Mandaci un geniere per finirla.</p>`;
   const full = cur.queue.length >= 5;
   const badge = n => n ? `<span class="badge" aria-hidden="true">${n}</span>` : '';
   h += '<div class="tiles t3">';
@@ -55,10 +55,18 @@ export function tilesProd() {
       <span class="art">${BUILDER_ART}</span><span class="nm">Geniere</span><span class="row"><span class="cost">${BUILDER.cost}</span><span class="tm">${BUILDER.time} s</span></span>${badge(n)}</button>`;
   } else {
     S.designs.forEach((d, i) => {
+      if (flies(d) !== (cur.type === 'airfield')) return;
       const st = dStats(d, P), n = cur.queue.filter(q => sameD(q.d, d)).length;
       h += `<button class="tile pt" data-act="prod" data-i="${i}" ${S.res[P] >= st.cost && !full ? '' : 'disabled'} aria-label="${esc(designName(d))}, ${st.cost} di gasolio, ${st.time} secondi${n ? `, ${n} in coda` : ''}">
         <span class="art">${veh(d)}</span><span class="nm">${esc(designName(d))}</span><span class="row"><span class="cost">${st.cost}</span><span class="tm">${st.time} s</span></span>${badge(n)}</button>`;
     });
+  }
+  if (cur.type === 'airfield') {
+    // bombardiere strategico: uno alla volta; dopo lo sgancio l'attesa con il conto alla rovescia (dal motore)
+    const why = bomberBlockReason(P, cur), n = cur.queue.filter(q => q.bomber).length;
+    h += `<button class="tile pt bomb ${why ? 'locked' : ''}" data-act="bomb" ${why ? 'disabled' : ''} aria-label="${esc(NUKE.bomber.name)}, ${NUKE.cost} di gasolio, ${NUKE.time} secondi${why ? ', ' + esc(why) : ''}">
+      <span class="art">${veh(NUKE.design)}</span><span class="nm">${esc(NUKE.bomber.name)}</span><span class="row"><span class="cost">${NUKE.cost}</span><span class="tm">${NUKE.time} s</span></span>${why ? `<span class="ds why">${esc(why)}</span>` : ''}${badge(n)}</button>`;
+    if (!S.designs.some(flies)) h += '<p class="hint small span">Nessun progetto con i rotori: crealo in Progetta.</p>';
   }
   h += `</div><div class="sec">Coda ${cur.queue.length}/5${cur.queue.length ? ' · tocca per togliere (rimborso)' : ''}</div><div class="qtiles">`;
   cur.queue.forEach((q, i) => {
@@ -68,7 +76,7 @@ export function tilesProd() {
   });
   for (let i = cur.queue.length; i < 5; i++) h += '<span class="qt empty" aria-hidden="true"></span>';
   h += '</div><p class="hint small">Tocco: uno in coda · tieni premuto: cinque. ';
-  h += cur.type === 'factory' ? 'I mezzi nascono dai progetti: nuove varianti nella scheda Progetta.</p>' : 'Il comando addestra i genieri.</p>';
+  h += cur.type === 'factory' ? 'I mezzi nascono dai progetti: nuove varianti nella scheda Progetta.</p>' : cur.type === 'airfield' ? 'Mezzi con i rotori e bombardiere strategico (uno alla volta).</p>' : 'Il comando addestra i genieri.</p>';
   return h;
 }
 
@@ -115,7 +123,7 @@ export function tilesDes() {
   const fire = st.hps ? `<div><span>Ripara</span><span>${dec(st.hps)}/s</span></div>` : `<div><span>Danno/s</span><span>${st.dps.toFixed(0)}</span></div><div><span>Gittata</span><span>${rangeTxt(W)}</span></div>`;
   let h = `<div class="preview big"><canvas id="dprev" width="240" height="150"></canvas><div class="pinfo"><div class="pn">${esc(designName(d))}</div><div class="pc">${st.cost} gasolio · ${st.time} s</div>
     <button class="primary" data-act="dsave" ${exists || S.designs.length >= 8 ? 'disabled' : ''}>${exists ? 'Progetto già salvato' : S.designs.length >= 8 ? 'Massimo 8 progetti' : 'Salva il progetto'}</button></div></div>`;
-  h += `<div class="kv"><div><span>Punti struttura</span><span>${st.hp}</span></div><div><span>Corazza</span><span>${st.armor}</span></div><div><span>Velocità</span><span>${Math.round(st.speed)}</span></div>${fire}<div><span>Acqua</span><span>${PROPS[d.p].water ? 'sì' : 'no'}</span></div><div><span>Tipo</span><span>${FAMILIES[W.family] || '—'}</span></div></div>`;
+  h += `<div class="kv"><div><span>Punti struttura</span><span>${st.hp}</span></div><div><span>Corazza</span><span>${st.armor}</span></div><div><span>Velocità</span><span>${Math.round(st.speed)}</span></div>${fire}<div><span>Acqua</span><span>${PROPS[d.p].air ? 'sorvola' : PROPS[d.p].water ? 'sì' : 'no'}</span></div><div><span>Tipo</span><span>${FAMILIES[W.family] || '—'}</span></div></div>`;
   const seg = (kind, table, title) => `<div class="sec">${title}</div><div class="tiles t3 parts">${Object.entries(table).sort((a, b) => a[1].tier - b[1].tier).map(([k, v]) => {
     const ok = partReady(kind, k), out = !ok && v.tier > tierCap(P), miss = out ? 'non in missione' : 'da ricercare';
     const info = kind === 'c' ? `${v.hp} PS · ${v.cost}` : kind === 'p' ? `${Math.round(v.speed * 100)}% vel · ${v.cost}` : v.heal ? `ripara ${dec(v.heal)}/s · ${v.cost}` : `gitt. ${rangeTxt(v)} · ${v.cost}`;
@@ -139,7 +147,7 @@ export function paintTiles(root) {
 }
 export function drawVehIcon(c, d, A, tang) {
   const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
-  const ex = vehicleExtent(d), hw = CHASSIS[d.c].size[1] / 2 + 3.5, cs = Math.cos(A), sn = Math.sin(A);
+  const ex = vehicleExtent(d), hw = ex.half != null ? ex.half : CHASSIS[d.c].size[1] / 2 + 3.5, cs = Math.cos(A), sn = Math.sin(A);
   // riquadro del mezzo ruotato: da dietro (−back) a davanti (front), largo 2·hw
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (const [x, y] of [[-ex.back, -hw], [-ex.back, hw], [ex.front, -hw], [ex.front, hw]]) {

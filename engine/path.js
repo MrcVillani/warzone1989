@@ -1,5 +1,5 @@
 // Passabilità e percorsi (A* su griglia a 8 direzioni, senza tagliare gli angoli).
-import { MW, MH, N, WATER, ROAD, WALKABLE } from './data.js';
+import { TILE, MW, MH, N, WATER, ROAD, WALKABLE } from './data.js';
 import { terr, occ, hasRoad, roadMul, offroadMul } from './world.js';
 import { ftile } from './util.js';
 
@@ -109,12 +109,32 @@ export function reachableAdj(tx, ty, w, h, R) {
 }
 // Il vantaggio della strada per il percorso è quello della propulsione diviso il rallentamento fuori strada del meteo
 // (con la pioggia le strade convengono di più a ruote e semicingoli).
+// Gli aerei (u.air) non usano A*: il percorso è la sola casella d'arrivo, raggiunta in linea retta.
 export function pathTo(u, wx, wy) {
+  if (u.air) {
+    const gx = Math.max(0, Math.min(MW - 1, ftile(wx))), gy = Math.max(0, Math.min(MH - 1, ftile(wy)));
+    u.path = gx === ftile(u.x) && gy === ftile(u.y) && Math.hypot((gx + 0.5) * TILE - u.x, (gy + 0.5) * TILE - u.y) < 3 ? null : [[gx, gy]];
+    u.pi = 0; u.stk = 0; u.sx0 = u.x; u.sy0 = u.y;
+    return;
+  }
   const p = findPath(ftile(u.x), ftile(u.y), ftile(wx), ftile(wy), u.water, roadMul(u) / offroadMul(u));
   u.path = p && p.length ? p : null; u.pi = 0; u.stk = 0; u.sx0 = u.x; u.sy0 = u.y;
 }
-// Caselle libere vicine a un punto, per disporre un gruppo senza ammassarlo.
-export function formation(tx, ty, n, water) {
+// Caselle libere vicine a un punto, per disporre un gruppo senza ammassarlo. air: il gruppo vola, ogni casella
+// della mappa va bene (anche acqua, roccia ed edifici).
+export function formation(tx, ty, n, water, air) {
+  if (air) {
+    tx = Math.max(0, Math.min(MW - 1, tx)); ty = Math.max(0, Math.min(MH - 1, ty));
+    const out = [], seen = new Set([tx + ty * MW]), q = [[tx, ty]];
+    while (q.length && out.length < n) {
+      const c = q.shift(); out.push(c);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const x = c[0] + dx, y = c[1] + dy, k = x + y * MW;
+        if (x < 0 || y < 0 || x >= MW || y >= MH || seen.has(k)) continue; seen.add(k); q.push([x, y]);
+      }
+    }
+    return out;
+  }
   const st = passable(tx, ty, water) ? [tx, ty] : nearestFree(tx, ty, water, 10);
   if (!st) return [];
   const out = [], seen = new Set([st[0] + st[1] * MW]), q = [st];

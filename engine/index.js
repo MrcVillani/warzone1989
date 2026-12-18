@@ -8,6 +8,6 @@ export * from './path.js';
 export * from './orders.js';
 export * from './combat.js';
 export { step, alive, pumpRate, updUnit, updStruct, followPath } from './sim.js';
-export { aiTick, aiDesign } from './ai.js';
+export { aiTick, aiDesign, nukeTarget } from './ai.js';
 export { updateObjective, missionTick } from './mission.js';
 export * from './campaign.js';

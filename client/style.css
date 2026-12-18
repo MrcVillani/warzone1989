@@ -40,6 +40,12 @@
   --rank-e: #ff9c8c;
   --rank-e-hi: #ffd2c8;
   --hero-rule: rgba(190, 198, 204, 0.6);
+  /* piano 11: bomba atomica (allarme del bombardiere nemico, ordine «Sgancia», attesa del bombardiere) */
+  --nuke: #ff4a3a;
+  --nuke-hi: #ffd2c8;
+  --nuke-bg: rgba(70, 14, 10, 0.92);
+  --nuke-wash: rgba(255, 74, 58, 0.16);
+  --fallout: #c4ef62;
   --f-display: 'Stardos Stencil', Impact, 'Arial Black', sans-serif;
   --f-body: 'IBM Plex Sans Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
   --f-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
@@ -177,6 +183,8 @@ button { font: inherit; color: inherit; }
 }
 .edgearrow:hover { background: rgba(60, 24, 20, 0.9); }
 .edgearrow:focus-visible { outline: 2px solid var(--amber-hi); outline-offset: 2px; }
+.edgearrow.nukearrow { width: 50px; height: 50px; margin: -25px 0 0 -25px; border-width: 2.5px; border-color: var(--nuke); background: var(--nuke-bg); color: var(--nuke-hi); animation-duration: 0.7s; }
+.edgearrow.nukearrow[hidden] { display: none; }
 .edgearrow svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transform: rotate(var(--rot, 0rad)); }
 #toasts {
   position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
@@ -261,6 +269,9 @@ button { font: inherit; color: inherit; }
 .nick { margin: 2px 0 0; font-family: var(--f-display); font-size: 16px; letter-spacing: 0.02em; color: var(--rank-p); }
 /* Pulsante della Macchina di Villo: dal carrozziere mostra il conto alla rovescia */
 #touchbar .btn.hero { border-color: var(--hero-rule); }
+.mode .mp.trial { color: var(--warn); }
+#touchbar .btn.nuke { border-color: var(--nuke); color: var(--nuke-hi); }
+#touchbar .btn.nuke.on { background: var(--nuke); border-color: var(--nuke); color: var(--on-amber); }
 #touchbar .btn.hero.down { color: var(--dim); border-style: dashed; }
 #touchbar .btn.hero.down span { font-family: var(--f-mono); font-variant-numeric: tabular-nums; color: var(--warn); }
 
@@ -697,6 +708,16 @@ button { font: inherit; color: inherit; }
 .tile .ds { font-size: 10.5px; line-height: 1.25; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tile.bt:not(.locked) .ds { display: none; }
 .tile.bt.locked .ds { color: var(--brick-hi); }
+/* bombardiere strategico all'aeroporto: bordo rosso; spento, il motivo (attesa con i secondi) resta leggibile */
+.tile.bomb { border-color: var(--nuke); }
+.tile.bomb:disabled { opacity: 0.75; }
+.tile.bomb .why { color: var(--nuke-hi); font-family: var(--f-mono); font-size: 10.5px; }
+.tiles .hint.span { grid-column: 1 / -1; margin: 0; }
+.item.bomb { border-color: var(--nuke); }
+.item.bomb:disabled { opacity: 0.75; }
+.item.bomb:disabled .ds { color: var(--nuke-hi); }
+.item.bomb .fp .ic { width: 16px; height: 16px; color: var(--nuke); fill: currentColor; stroke: none; }
+.sacts .btn.nukego { border-color: var(--nuke); color: var(--nuke-hi); }
 .tile small { font-family: var(--f-mono); font-size: 10.5px; color: var(--dim); }
 .tile small .tr { font-weight: 500; color: var(--amber-hi); border: 1px solid var(--rule); border-radius: 2px; padding: 0 3px; margin-right: 2px; }
 .tile:disabled small .tr { color: var(--dim); }
@@ -796,6 +817,12 @@ button { font: inherit; color: inherit; }
 .pbok:focus-visible, .pbx:focus-visible { outline: 2px solid var(--amber-hi); outline-offset: 2px; }
 #placebar.bad .pbok { opacity: 0.45; }
 .pbok .ic, .pbx .ic { width: 30px; height: 30px; stroke-width: 2.8; }
+/* «Sgancia»: stessa barra, in rosso; con tuoi edifici nel raggio si può confermare lo stesso (solo l'avviso) */
+#placebar.nuke .pbinfo { border-left-color: var(--nuke); }
+#placebar.nuke .pbm { color: var(--fallout); }
+#placebar.nuke .pbok { background: var(--nuke-bg); border-color: var(--nuke); }
+#placebar.nuke.bad .pbok { opacity: 1; }
+#placebar.nuke.bad .pbw { color: var(--nuke-hi); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
   .lb #drawer, .lb.dopen #drawer, .tile, .lb #tabs > button, .pbok, .pbx { transition: none; }

@@ -1,14 +1,16 @@
 // Ordini e azioni: li usano sia il giocatore (dal client) sia l'IA nemica.
-import { TILE, MW, MH, P, E, BUILDABLE, STRUCTS, TECH, TECH_BY, TIERS, TIER_GATE, UNIT_CAP, BUILDER, WEAPONS, isHeroDesign } from './data.js';
-import { S, terr, occ, depIdx, explored, idx, emit, makeStruct, markOcc, dStats, enemyCfg } from './world.js';
+import { TILE, MW, MH, P, E, BUILDABLE, STRUCTS, TECH, TECH_BY, TIERS, TIER_GATE, UNIT_CAP, BUILDER, WEAPONS, PROPS, NUKE, isHeroDesign, isBomberDesign } from './data.js';
+import { S, terr, occ, depIdx, explored, idx, emit, ent, makeStruct, markOcc, dStats, enemyCfg, weaponOf, canHit } from './world.js';
 import { pathTo, formation } from './path.js';
-import { ftile } from './util.js';
+import { ftile, gridRef } from './util.js';
 
 export function setIdle(u) { u.order = { t: 'idle' }; u.path = null; u.gx = u.x; u.gy = u.y; }
 
+// Il bombardiere che ha già sganciato (spent) rientra da solo e non prende ordini.
 export function cmdMove(units, wx, wy, amove) {
+  units = units.filter(u => !u.spent);
   if (!units.length) return;
-  const tiles = formation(ftile(wx), ftile(wy), units.length, units.every(u => u.water));
+  const tiles = formation(ftile(wx), ftile(wy), units.length, units.every(u => u.water), units.every(u => u.air));
   const list = units.slice().sort((a, b) => ((a.x - wx) ** 2 + (a.y - wy) ** 2) - ((b.x - wx) ** 2 + (b.y - wy) ** 2));
   const used = new Set();
   for (const u of list) {
@@ -25,8 +27,14 @@ export function cmdMove(units, wx, wy, amove) {
     pathTo(u, x, y); u.gx = x; u.gy = y;
   }
 }
-// I genieri e i mezzi con modulo riparazione non attaccano: l'ordine li lascia come sono.
-export function cmdAttack(units, t) { for (const u of units) { if (u.builder || (u.d && WEAPONS[u.d.w].heal)) continue; u.order = { t: 'attack', id: t.id }; u.tgt = t.id; u.path = null; u.chaseT = 0; } }
+// I genieri, i mezzi con modulo riparazione e il bombardiere non attaccano: l'ordine li lascia come sono; così pure i
+// mezzi la cui arma non può colpire il bersaglio (un aereo senza `aa`, o un bersaglio a terra per la sola contraerea).
+export function cmdAttack(units, t) {
+  for (const u of units) {
+    if (u.builder || u.bomber || (u.d && WEAPONS[u.d.w].heal) || !canHit(weaponOf(u), t)) continue;
+    u.order = { t: 'attack', id: t.id }; u.tgt = t.id; u.path = null; u.chaseT = 0;
+  }
+}
 export function cmdBuild(builders, s) { for (const b of builders) { if (!b.builder) continue; b.order = { t: 'build', id: s.id }; b.path = null; b.bfails = 0; } }
 export function cmdStop(units) { for (const u of units) setIdle(u); }
 
@@ -72,15 +80,69 @@ export function unitCount(owner) {
   return S.ents.filter(e => e.owner === owner && e.kind === 'unit' && !e.dead && !e.hero).length
     + S.ents.reduce((a, e) => a + (e.owner === owner && e.queue ? e.queue.length : 0), 0);
 }
-// d = progetto del mezzo, oppure null per un geniere (solo dal comando). La Macchina di Villo non si produce.
+// d = progetto del mezzo, oppure null per un geniere (solo dal comando). La Macchina di Villo non si produce; il
+// bombardiere strategico si mette in coda con queueBomber. I progetti con una propulsione che vola (PROPS[].air) si
+// producono solo all'aeroporto, e l'aeroporto produce solo quelli: altrimenti false, con un avviso al giocatore.
 export function enqueue(s, d, owner) {
-  if (s.built < 1 || s.queue.length >= 5 || isHeroDesign(d)) return false;
+  if (s.built < 1 || s.queue.length >= 5 || isHeroDesign(d) || isBomberDesign(d)) return false;
+  const air = !!(d && PROPS[d.p] && PROPS[d.p].air);
+  if (s.type === 'airfield' ? !air : air) {
+    if (owner === P) emit('toast', { text: air ? 'I mezzi con i rotori si producono all’aeroporto.' : 'L’aeroporto produce solo mezzi con i rotori.', kind: 'warn' });
+    return false;
+  }
   if (unitCount(owner) >= UNIT_CAP) { if (owner === P) emit('toast', { text: `Limite di ${UNIT_CAP} mezzi raggiunto.`, kind: 'warn' }); return false; }
   let cost, total;
   if (d) { const st = dStats(d, owner); cost = st.cost; total = st.time; } else { cost = BUILDER.cost; total = BUILDER.time; }
   if (S.res[owner] < cost) return false;
   S.res[owner] -= cost;
   s.queue.push({ d: d ? { c: d.c, p: d.p, w: d.w } : null, t: 0, total, cost });
+  return true;
+}
+/* ---------- bomba atomica ---------- */
+// Bombardieri strategici del lato: in campo (anche quello che rientra) e in coda negli aeroporti.
+export function bomberCount(owner) {
+  let n = 0;
+  for (const e of S.ents) {
+    if (e.dead || e.owner !== owner) continue;
+    if (e.kind === 'unit' && e.bomber) n++;
+    else if (e.queue) n += e.queue.filter(q => q.bomber).length;
+  }
+  return n;
+}
+// Perché il lato non può mettere in coda un bombardiere strategico all'aeroporto s (frase breve), oppure null se può.
+// Senza s controlla solo ricerca, limite e attesa.
+export function bomberBlockReason(owner, s) {
+  if (!S.tech[owner].nuke) return `Serve ${TECH_BY.nuke.name}.`;
+  if (bomberCount(owner) >= NUKE.max) return 'Un solo bombardiere strategico alla volta.';
+  const wait = (S.nukeReady ? S.nukeReady[owner] : 0) - S.time;
+  if (wait > 0) return `Il prossimo bombardiere tra ${Math.ceil(wait)} s.`;
+  if (s) {
+    if (s.dead || s.type !== 'airfield' || s.owner !== owner) return 'Il bombardiere si produce all’aeroporto.';
+    if (s.built < 1) return 'L’aeroporto non è finito.';
+    if (s.queue.length >= 5) return 'Coda piena.';
+  }
+  if (unitCount(owner) >= UNIT_CAP) return `Limite di ${UNIT_CAP} mezzi raggiunto.`;
+  if (S.res[owner] < NUKE.cost) return `Servono ${NUKE.cost} di gasolio.`;
+  return null;
+}
+// Mette in coda il bombardiere strategico all'aeroporto airfieldId (id dell'edificio): costo e tempo da NUKE. La voce
+// della coda è {d: NUKE.design, t, total, cost, bomber: true}; si annulla con cancelQueued come le altre (rimborso
+// pieno). Restituisce true se è in coda; altrimenti false, con un avviso al giocatore.
+export function queueBomber(owner, airfieldId) {
+  const s = ent(airfieldId), why = bomberBlockReason(owner, s || { dead: true });
+  if (why) { if (owner === P) emit('toast', { text: why, kind: 'warn' }); return false; }
+  S.res[owner] -= NUKE.cost;
+  s.queue.push({ d: { ...NUKE.design }, t: 0, total: NUKE.time, cost: NUKE.cost, bomber: true });
+  return true;
+}
+// Ordine «Sgancia»: il bombardiere `id` del lato vola in linea retta sul punto (x, y) in pixel (riportato dentro la
+// mappa) e sgancia la bomba. false se il mezzo non è un bombardiere del lato pronto (vivo e non ancora sganciato).
+export function orderNuke(owner, id, x, y) {
+  const u = ent(id);
+  if (!u || u.dead || u.owner !== owner || !u.bomber || u.spent || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+  x = Math.max(TILE / 2, Math.min(MW * TILE - TILE / 2, x)); y = Math.max(TILE / 2, Math.min(MH * TILE - TILE / 2, y));
+  u.order = { t: 'nuke', x, y }; u.tgt = 0; u.path = null; u.blind = 0;
+  if (owner === P) emit('toast', { text: `Bombardiere in volo verso il settore ${gridRef(ftile(x), ftile(y))}.`, kind: '' });
   return true;
 }
 export function cancelQueued(s, i) {

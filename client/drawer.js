@@ -1,10 +1,11 @@
 // Disposizione B: barra delle schede, cassetto che si apre sopra la mappa, piazzamento degli edifici con conferma,
 // riquadro della selezione e minimappa ingrandibile. Sul computer non fa nulla: lì resta il pannello classico.
-import { TILE, MW, MH, P, STRUCTS, S, ent, deposits, occ, explored, depIdx, terr, BUILDABLE, canPlace, enqueue, designName, clamp } from '../engine/index.js';
+import { TILE, MW, MH, P, STRUCTS, S, ent, deposits, occ, explored, depIdx, terr, BUILDABLE, canPlace, enqueue, designName, clamp, NUKE } from '../engine/index.js';
 import { ui, cam, view, hover } from './state.js';
 import { layout, onLayout } from './layout.js';
 import { TAB_ICONS, ICON } from './icons.js';
-import { renderPanel, toast } from './ui.js';
+import { renderPanel, toast, esc } from './ui.js';
+import { aimText, nukeAlive, confirmNuke, cancelNuke } from './sgancia.js';
 import { selUnits, onSelect } from './selection.js';
 import { screenToWorld, clampCam } from './render.js';
 import { LONG_MS, TAP_MOVE, buzz, tryPlace } from './input.js';
@@ -185,9 +186,26 @@ export function updatePlacebar() {
   // attacca-muovi in attesa della destinazione: il pulsante resta acceso (nella disposizione B la mappa non mostra la scritta)
   const am = layout.b && !!ui.amove;
   if (am !== amShown) { amShown = am; const b = $('btnAmove'); if (b) { b.classList.toggle('on', am); b.setAttribute('aria-pressed', am ? 'true' : 'false'); } }
-  const on = layout.b && !!S && !!ui.placing && !!ui.ghost && !ui.overlay;
+  if (ui.nuke) nukeAlive();
+  const nk = layout.b && !!S && !!ui.nuke && !!ui.aim && !ui.overlay;
+  const on = nk || (layout.b && !!S && !!ui.placing && !!ui.ghost && !ui.overlay);
   if (on !== pbShown) { pbShown = on; bar.hidden = !on; document.documentElement.classList.toggle('placing', on); pbKey = ''; }
   if (!on) return;
+  bar.classList.toggle('nuke', nk);
+  if (nk) {
+    // «Sgancia»: il mirino si conferma come un edificio; con tuoi edifici nel raggio l'avviso, ma si può sganciare
+    const a = aimText(), key = `nuke|${a.why}`;
+    if (key === pbKey) return;
+    pbKey = key;
+    $('pbInfo').innerHTML = `<b>Sgancia</b><span class="pbm">raggio ${NUKE.radius} · radioattiva ${NUKE.fallout.r}</span><span class="pbw">${esc(a.why)}</span>`;
+    bar.classList.toggle('bad', a.bad);
+    $('btnPlaceOk').setAttribute('aria-disabled', 'false');
+    $('btnPlaceOk').setAttribute('aria-label', 'Conferma: sgancia qui'); $('btnPlaceOk').title = 'Sgancia qui';
+    $('btnPlaceNo').setAttribute('aria-label', 'Annulla lo sgancio');
+    return;
+  }
+  $('btnPlaceOk').setAttribute('aria-label', 'Conferma: costruisci qui'); $('btnPlaceOk').title = 'Costruisci qui';
+  $('btnPlaceNo').setAttribute('aria-label', 'Annulla il piazzamento');
   const D = STRUCTS[ui.placing], [tx, ty] = tileOf(ui.placing, ui.ghost);
   const why = placeWhy(ui.placing, tx, ty), key = `${ui.placing}|${why}`;
   if (key === pbKey) return;
@@ -197,6 +215,7 @@ export function updatePlacebar() {
   $('btnPlaceOk').setAttribute('aria-disabled', why ? 'true' : 'false');
 }
 function confirmPlace() {
+  if (ui.nuke && ui.aim) { if (confirmNuke(ui.aim.x, ui.aim.y)) buzz(30); updatePlacebar(); return; }
   if (!ui.placing || !ui.ghost) return;
   const type = ui.placing, [tx, ty] = tileOf(type, ui.ghost), why = placeWhy(type, tx, ty);
   if (why) { toast(`Qui non si può: ${why}.`, 'warn'); buzz(40); return; }
@@ -261,7 +280,7 @@ export function initDrawer() {
   $('drawClose').addEventListener('click', closeDrawer);
   $('btnPlaceOk').innerHTML = ICON.ok; $('btnPlaceNo').innerHTML = ICON.no;
   $('btnPlaceOk').addEventListener('click', confirmPlace);
-  $('btnPlaceNo').addEventListener('click', () => { cancelPlacing(); updatePlacebar(); });
+  $('btnPlaceNo').addEventListener('click', () => { if (ui.nuke) cancelNuke(); else cancelPlacing(); updatePlacebar(); });
   initSwipe($('drawer'));
   initLongPress($('drawBody'));
   initSelBox(); initMini();
@@ -270,7 +289,7 @@ export function initDrawer() {
     if (!layout.b || es.length !== 1) return;
     const s = es[0];
     if (s.kind !== 'struct' || s.owner !== P) return;
-    if (s.type === 'factory' || s.type === 'hq') { ui.producer = s.id; openDrawer('prod'); }
+    if (s.type === 'factory' || s.type === 'hq' || s.type === 'airfield') { ui.producer = s.id; openDrawer('prod'); }
     else if (s.type === 'lab') openDrawer('res');
     else return;
     keepAbove(s);

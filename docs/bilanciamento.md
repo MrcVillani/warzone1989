@@ -93,3 +93,15 @@ Poi il proprietario l'ha voluta **cento volte più potente** (`HERO_POWER = 100`
 `heroLevel()`): punti struttura, danno e valore ×100; corazza, area, gittata, velocità e cadenza invariate. Autoplay,
 «normale», 6 partite: missione 1 vinta 6 su 6 in 10,7 min con 2,8 mezzi persi (prima 16,2); missione 8 vinta 6 su 6
 in 11,1 min con 6,8 mezzi persi (prima 5 su 6 e 76,7 persi). `HERO_POWER` è il punto dove cambiarla.
+
+## Piano 11: aerei e bomba atomica
+
+- In schermaglia a «Comandante» (25 partite IA contro IA, semi 20–44) il nemico arriva agli aerei verso fine partita:
+  7 bombe sganciate, tutte lontane dai propri edifici, nessun errore. Molti bombardieri vengono abbattuti dalle torri
+  contraeree prima dello sgancio.
+- Il programma aereo dell'IA parte solo con il livello IV aperto e almeno `AI_AIR.tier3` = 8 ricerche di livello III:
+  partendo subito l'IA si indeboliva (6 vittorie su 25 contro 17 senza aerei); con la soglia vince 15 su 25 e le
+  impronte delle schermaglie restano identiche.
+- Il bombardiere vola a 65 (non 75): più veloce passava quasi sempre sopra le torri.
+- Punti aperti, da tarare dopo le prove del proprietario: una bomba che arriva rade al suolo una base (13–16
+  edifici); 2 torri e 3 carri contraerea abbattono quasi tutti gli elicotteri in circa 8 s.

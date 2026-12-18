@@ -12,7 +12,7 @@ let enabled = load(KEY_ON, '1') !== '0';
 let volume = clamp(parseFloat(load(KEY_VOL, '0.6')) || 0, 0, 1);
 let ac = null, master = null, sfxBus = null, noiseBuf = null, muffle = null, rainG = null, rainLow = null;
 // Meteo: pioggia (0–1) per il rumore di fondo, nebbia (0–1) per il filtro che ovatta gli effetti; tuoni suonati.
-const wxA = { rain: 0, fog: 0, thunders: 0 };
+const wxA = { rain: 0, fog: 0, thunders: 0, air: null };
 const MAX_VOICES = 14;
 const voices = [];          // istanti di fine delle voci in corso (tempo dell'AudioContext)
 const last = {};            // ultimo avvio di ogni suono, per limitare le ripetizioni
@@ -39,7 +39,7 @@ export function setVolume(v) {
   if (ac && enabled) master.gain.setTargetAtTime(volume, ac.currentTime, 0.03);
   changed();
 }
-export function audioState() { return { ctx: ac ? ac.state : 'none', enabled, volume, voices: voices.length, ...stats, weather: { rain: +wxA.rain.toFixed(2), fog: +wxA.fog.toFixed(2), muffle: Math.round(muffleHz(wxA.fog)), thunders: wxA.thunders } }; }
+export function audioState() { return { ctx: ac ? ac.state : 'none', enabled, volume, voices: voices.length, ...stats, weather: { rain: +wxA.rain.toFixed(2), fog: +wxA.fog.toFixed(2), muffle: Math.round(muffleHz(wxA.fog)), thunders: wxA.thunders }, air: wxA.air }; }
 
 /* ---------- avvio al primo gesto ---------- */
 function ensure() {
@@ -307,6 +307,49 @@ const SFX = {
   skid: { g: 0.22, gap: 0.8, f(d, t) {
     noise(d, t, 'bandpass', 1900, 1300, 9, 0.03, 0.6, 0.5); return noise(d, t, 'bandpass', 2700, 2100, 12, 0.05, 0.3, 0.4);
   } },
+  // contraerea: due colpi secchi ravvicinati, più gravi della mitragliatrice, con lo scoppio in aria poco dopo
+  flak: { g: 0.34, gap: 0.09, f(d, t) {
+    for (let i = 0; i < 2; i++) { const ti = t + i * 0.07; noise(d, ti, 'bandpass', 1800, 700, 1.4, 0.001, 0.6, 0.06); tone(d, ti, 'sine', 140, 55, 0.002, 0.5, 0.1); }
+    noise(d, t + 0.28, 'lowpass', 900, 200, 0.8, 0.004, 0.25, 0.25);
+    return 0.55;
+  } },
+  // scoppio della granata della contraerea in aria: colpo sordo e secco
+  flakBurst: { g: 0.3, gap: 0.06, f(d, t) {
+    noise(d, t, 'highpass', 2600, 2600, 0.7, 0.001, 0.3, 0.03);
+    tone(d, t, 'sine', 110, 50, 0.002, 0.5, 0.16);
+    return noise(d, t, 'lowpass', 1400, 260, 0.8, 0.003, 0.5, 0.3);
+  } },
+  // sirena antiaerea: suono che sale e scende due volte, sulla radio (bombardiere nemico in volo)
+  siren: { g: 0.42, gap: 6, pr: true, ui: true, f(d, t) {
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400; f.connect(d);
+    for (const [ty, w] of [['sawtooth', 0.12], ['triangle', 0.3]]) {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = ty;
+      o.frequency.setValueAtTime(300, t);
+      for (let i = 0; i < 2; i++) { o.frequency.linearRampToValueAtTime(820, t + i * 1.5 + 0.9); o.frequency.linearRampToValueAtTime(380, t + i * 1.5 + 1.5); }
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(w, t + 0.25); g.gain.setValueAtTime(w, t + 2.7); g.gain.exponentialRampToValueAtTime(0.0001, t + 3.2);
+      o.connect(g); g.connect(f); o.start(t); o.stop(t + 3.25);
+    }
+    return 3.25;
+  } },
+  // bomba che cade: fischio lungo che scende
+  nukeFall: { g: 0.3, gap: 2, pr: true, f(d, t) {
+    tone(d, t, 'sine', 2100, 520, 0.3, 0.32, 3.6);
+    return noise(d, t, 'bandpass', 2400, 900, 6, 0.4, 0.12, 3.4) + 0.3;
+  } },
+  // atomica: schiocco, boato profondissimo con più riprese, coda di rombo che rotola per secondi
+  nukeBoom: { g: 1, gap: 1, pr: true, f(d, t) {
+    noise(d, t, 'highpass', 1800, 1800, 0.7, 0.002, 0.5, 0.12);
+    tone(d, t, 'sine', 64, 16, 0.01, 1, 3.2); tone(d, t + 0.15, 'sine', 42, 14, 0.04, 0.9, 3.6); tone(d, t + 0.5, 'sine', 55, 18, 0.05, 0.6, 2.4);
+    noise(d, t, 'lowpass', 1500, 50, 0.6, 0.01, 1, 5.5);
+    for (let i = 0; i < 12; i++) noise(d, t + 0.2 + Math.random() * 3, 'bandpass', 900 + Math.random() * 2400, 500, 2, 0.002, 0.12, 0.1);
+    return 5.6;
+  } },
+  nukeRumble: { g: 0.8, gap: 1, pr: true, f(d, t) {
+    let tt = t + 0.6;
+    for (let i = 0; i < 6; i++) { noise(d, tt, 'lowpass', 220 + Math.random() * 120, 40, 0.7, 0.4 + Math.random() * 0.4, 0.75 - i * 0.09, 2.2 + Math.random() * 1.4); tt += 0.9 + Math.random() * 0.7; }
+    tone(d, t + 0.4, 'sine', 34, 24, 1.2, 0.5, 7);
+    return tt - t + 3;
+  } },
   // clic dell'interfaccia
   click: { g: 0.28, gap: 0.03, pr: true, ui: true, f(d, t) { tone(d, t, 'square', 2300, 1500, 0.001, 0.12, 0.018); return 0.03; } },
 };
@@ -356,9 +399,46 @@ export function sfx(name, x, y, owner) {
 }
 // Suono dell'interfaccia: senza posizione.
 export function uiSfx(name) { if (ready()) start(name, 1, 0); }
+// Suono enorme (atomica): si sente da tutta la mappa, più piano da lontano, con il panorama; non conta la nebbia.
+export function bigSfx(name, x, y, k = 1) {
+  if (!ready()) return;
+  const hw = view.cw / cam.z / 2, hh = view.ch / cam.z / 2, dx = x - (cam.x + hw), dy = y - (cam.y + hh);
+  const out = Math.hypot(Math.max(0, Math.abs(dx) - hw), Math.max(0, Math.abs(dy) - hh));
+  start(name, k * (out <= 0 ? 1 : Math.max(0.45, Math.exp(-out / 1600))), clamp(dx / (hw * 2 + 1), -0.7, 0.7));
+}
+
+/* ---------- motori degli aerei ---------- */
+// Rotori degli elicotteri (fruscio con il battito delle pale) e quattro motori del bombardiere (rombo grave): due
+// voci continue che si alzano e si abbassano con gli aerei in vista; air(rotor, pr, bomber, pb) ogni 0,2 s.
+let airV = null;
+function airVoices() {
+  if (airV) return airV;
+  const mk = () => { const g = ac.createGain(); g.gain.value = 0; const p = ac.createStereoPanner ? ac.createStereoPanner() : null; if (p) { g.connect(p); p.connect(sfxBus); } else g.connect(sfxBus); return { g, p }; };
+  const r = mk(), b = mk();
+  // rotore: rumore passa-banda modulato da un'onda a 15 Hz (le pale che passano)
+  const n = ac.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+  const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 340; bp.Q.value = 0.9;
+  const am = ac.createGain(); am.gain.value = 0.5; n.connect(bp); bp.connect(am); am.connect(r.g); n.start();
+  const lf = ac.createOscillator(), lg = ac.createGain(); lf.frequency.value = 15; lg.gain.value = 0.48; lf.connect(lg); lg.connect(am.gain); lf.start();
+  // bombardiere: quattro seghe gravi appena scordate, chiuse da un passa-basso
+  const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; lp.Q.value = 0.7; lp.connect(b.g);
+  for (const f of [52, 53.3, 78.5, 79.6]) { const o = ac.createOscillator(), og = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = f; og.gain.value = 0.16; o.connect(og); og.connect(lp); o.start(); }
+  airV = { r, b }; return airV;
+}
+export function airAudio(rotor, panR, bomber, panB) {
+  if (!ac || !noiseBuf) return;
+  if (!(rotor > 0.01 || bomber > 0.01) && !airV) return;
+  const v = airVoices(), t = ac.currentTime, on = ready() ? 1 : 0;
+  v.r.g.gain.setTargetAtTime(0.16 * clamp(rotor, 0, 1) * on, t, 0.25); v.b.g.gain.setTargetAtTime(0.3 * clamp(bomber, 0, 1) * on, t, 0.4);
+  if (v.r.p) v.r.p.pan.setTargetAtTime(clamp(panR, -0.8, 0.8), t, 0.2);
+  if (v.b.p) v.b.p.pan.setTargetAtTime(clamp(panB, -0.8, 0.8), t, 0.3);
+  wxA.air = { rotor: +rotor.toFixed(2), bomber: +bomber.toFixed(2) };
+}
+// Peso di un aereo per la voce dei motori: 1 sullo schermo, meno fuori; pan da -1 a 1.
+export function airHeard(x, y, owner) { if (!audible(x, y, owner)) return null; return spatial(x, y); }
 
 // Suono dello sparo per ogni arma (campo w dell'evento flash).
-const FLASH_SFX = { MG: 'mg', HMG: 'hmg', CN: 'cn', CN75: 'cn75', CN105: 'cn105', FL: 'flame', RK: 'rk', MRL: 'mrl', AT: 'at', MO: 'mo', HW: 'hw' };
+const FLASH_SFX = { MG: 'mg', HMG: 'hmg', CN: 'cn', CN75: 'cn75', CN105: 'cn105', FL: 'flame', RK: 'rk', MRL: 'mrl', AT: 'at', MO: 'mo', HW: 'hw', AA: 'flak' };
 // Dagli eventi fx del motore ai suoni. I campi nuovi (w, owner, kind) possono mancare: si ripiega sulla taglia.
 export function fxSound(e) {
   if (!ready()) return;
@@ -372,10 +452,11 @@ export function fxSound(e) {
     case 'boom': {
       const kind = e.kind || (e.size >= 2 ? 'struct' : Math.abs(e.size - 0.9) < 0.01 ? 'unit' : 'shot');
       if (e.hero && kind === 'shot') { sfx(e.big ? 'heroBig' : 'heroBoom', e.x, e.y, P); break; }
+      if (kind === 'shot' && e.inAir) { sfx('flakBurst', e.x, e.y); break; }
       sfx(kind === 'struct' ? 'boomStruct' : kind === 'unit' ? 'boomUnit' : e.size < 0.8 ? 'impRk' : e.size >= 1.5 ? 'impHw' : 'impMo', e.x, e.y, kind === 'shot' ? undefined : e.owner);
       break;
     }
-    case 'hit': sfx('hit', e.x, e.y); break;
+    case 'hit': sfx(e.flak ? 'flakBurst' : 'hit', e.x, e.y); break;
     case 'spark': if (Math.random() < 0.3) sfx('clank', e.x, e.y); break;
   }
 }
