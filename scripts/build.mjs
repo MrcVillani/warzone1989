@@ -17,10 +17,13 @@ const worker = await build({
   entryPoints: [path.join(root, 'client/terrain-worker.js')],
   bundle: true, format: 'iife', target: 'es2020', minify: true, write: false, legalComments: 'none',
 });
+// Versione di prova (WZ_TUTTO_SBLOCCATO=1, anche con `npm run android`): al primo avvio la campagna salvata diventa
+// tutta completata (client/campaign.js). Senza la variabile __TUTTO_SBLOCCATO__ vale false e quel codice sparisce.
+const trial = process.env.WZ_TUTTO_SBLOCCATO === '1';
 const js = await build({
   entryPoints: [path.join(root, 'client/main.js')],
   bundle: true, format: 'iife', target: 'es2020', minify: true, write: false, legalComments: 'none',
-  define: { __TERRAIN_WORKER__: JSON.stringify(worker.outputFiles[0].text) },
+  define: { __TERRAIN_WORKER__: JSON.stringify(worker.outputFiles[0].text), __TUTTO_SBLOCCATO__: trial ? 'true' : 'false' },
 });
 const code = js.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const css = readFileSync(path.join(root, 'client/style.css'), 'utf8');
@@ -36,4 +39,5 @@ const full = head + fragment.slice(0, i) + '</head>\n<body>\n' + fragment.slice(
 
 writeFileSync(path.join(out, 'artifact.html'), fragment);
 writeFileSync(path.join(out, 'index.html'), full);
+if (trial) console.log('Versione di prova: campagna tutta sbloccata (WZ_TUTTO_SBLOCCATO=1).');
 console.log(`dist/index.html ${(full.length / 1024).toFixed(1)} KB · dist/artifact.html ${(fragment.length / 1024).toFixed(1)} KB`);

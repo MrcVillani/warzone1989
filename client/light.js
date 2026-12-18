@@ -50,6 +50,8 @@ export function nightLight(g, cv, sc) {
   const L = (img, x, y, r, a) => { if (x > vr.x0 - r && x < vr.x1 + r && y > vr.y0 - r && y < vr.y1 + r) glow(q, x, y, r, a, img); };
   // fari: cono davanti al mezzo (più lungo per i propri) e un alone attorno
   for (const it of sc.units) {
+    // aerei: niente fari a terra, solo la macchia del faro di ricerca davanti (gli elicotteri) e l'alone del volo
+    if (it.air) { const own = it.u.owner === P; if (!it.u.bomber) L(LAMP, it.x + Math.cos(it.a) * 34, it.y + Math.sin(it.a) * 34, own ? 30 : 20, own ? 0.6 : 0.3); L(LAMP, it.x, it.y, it.u.bomber ? 40 : 18, 0.2); continue; }
     const u = it.u, own = u.owner === P, len = own ? 96 : 50, hl = unitDims(u).L * 0.45;
     if (sc.neon && u.rank >= 3) L(NEON_LIGHT[own ? 0 : 1], it.x, it.y, 34, 0.9);
     const c = Math.cos(it.a), s = Math.sin(it.a), x = it.x + c * hl, y = it.y + s * hl, k = tf[0] / 4;
@@ -64,7 +66,7 @@ export function nightLight(g, cv, sc) {
     if (s.built < 1) { L(LAMP, x0 + w / 2, y0 + h / 2, 40, 0.35); continue; }
     if (s.owner === P) {
       if (s.type === 'pump') L(RED, x0 + 8, y0 + 8, 10, 0.8);
-      else if (s.type === 'tower' || s.type === 'bunker') L(COLD, x0 + w / 2, y0 + h / 2, 40, 0.35);
+      else if (s.type === 'tower' || s.type === 'bunker' || s.type === 'aatower') L(COLD, x0 + w / 2, y0 + h / 2, 40, 0.35);
       else { L(LAMP, x0 - 2, y0 + h + 2, 66, 0.85); L(LAMP, x0 + w + 2, y0 - 2, 52, 0.6); for (const [a, b, c2, d] of WINDOWS[s.type] || []) L(LAMP, x0 + a + c2 / 2, y0 + b + d / 2, 18, 0.5); }
     } else L(LAMP, x0 + w / 2, y0 + h + 4, 40, 0.5);
   }

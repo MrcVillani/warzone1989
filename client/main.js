@@ -11,7 +11,11 @@ import { fxq, frameTick, unitsTick, onQualityChange, qualityState, setPref, qual
 const fxPref = () => fxq.pref;
 import { initInput, camScroll } from './input.js';
 import { initUI, renderPanel, updateBar, updateSelCount, toast, toastGo, startGame, randomSeed } from './ui.js';
-import { alertFx, alertPing, alertBuilt, alertToast, updateArrows, resetAlerts } from './alerts.js';
+import { alertFx, alertPing, alertBuilt, alertToast, alertNuke, updateArrows, resetAlerts } from './alerts.js';
+import { TRIAL, TRIAL_NOTE, trialJustApplied } from './campaign.js';
+import { nukeEvent, updNuke, syncNukes, nukeTest, nukeState } from './nuke.js';
+import { isAir, isBomber, airStats } from './air.js';
+import { airAudio, airHeard } from './audio.js';
 import { initLayout } from './layout.js';
 import { setMapPref, setWeatherPref } from './prefs.js';
 import { resetLatina, latinaFx, latinaBuilt, latinaTick, latinaState } from './latina.js';
@@ -30,7 +34,7 @@ let resizeDue = false;
 onQualityChange(() => { resizeDue = true; });
 
 onEvent((type, d) => {
-  if (type === 'world') { resetFx(); resetAlerts(); resetLatina(); resetVeterans(); qualityNewMap(); renderTerrain(S.seed); }
+  if (type === 'world') { resetFx(); resetAlerts(); resetLatina(); resetVeterans(); qualityNewMap(); renderTerrain(S.seed); syncNukes(); }
   else if (type === 'fog') updateFogImage();
   // i colpi della Macchina di Villo (hero: true) hanno i loro effetti (hero.js) al posto di quelli di serie
   else if (type === 'fx') { if (!heroFx(d)) spawnFx(d); fxSound(d); musicFx(d); alertFx(d); latinaFx(d); }
@@ -55,7 +59,24 @@ onEvent((type, d) => {
   // Macchina di Villo distrutta o di ritorno: gli avvisi li manda il motore; qui il segnale sulla minimappa
   else if (type === 'hero') { if (d.x != null) fxs.pings.push({ x: d.x, y: d.y, t: S.time }); if (d.state === 'back') uiSfx('unitReady'); }
   else if (type === 'end') showEnd(d.won, d.reason);
+  // bomba atomica: decollo del bombardiere nemico (sirena, freccia e segno sulla minimappa che lo seguono), sgancio
+  // (conto alla rovescia sul punto), esplosione e fine della zona radioattiva (nuke.js)
+  else if (type === 'nuke') {
+    nukeEvent(d); alertNuke(d);
+    if (d.state === 'launch' && d.owner !== P) { uiSfx('siren'); musicHit(0.4); }
+    else if (d.state === 'drop' && d.owner !== P) uiSfx('siren');
+  }
 });
+// Voci dei motori degli aerei (ogni 0,2 s): rotori degli elicotteri e rombo del bombardiere, dal più vicino.
+function airSound() {
+  let r = 0, pr = 0, b = 0, pb = 0;
+  if (S && (!ui.overlay || ui.overlay === 'help' || ui.overlay === 'exit')) for (const e of S.ents) {
+    if (e.dead || e.kind !== 'unit' || !isAir(e)) continue;
+    const h = airHeard(e.x, e.y, e.owner); if (!h) continue;
+    if (isBomber(e)) { if (h.g > b) { b = h.g; pb = h.pan; } } else { r = Math.min(1, r + h.g * 0.55); if (h.g * 0.55 >= r * 0.5) pr = h.pan; }
+  }
+  airAudio(r, pr, b, pb);
+}
 
 // Musica: vampe ed esplosioni che il giocatore vede (o che lo riguardano) alzano l'intensità del combattimento;
 // le esplosioni grandi vicine abbassano per un attimo la musica.
@@ -99,7 +120,7 @@ function frame(now) {
   requestAnimationFrame(frame); // prima del lavoro: anche un errore non previsto non ferma il ciclo
   const iv = now - last, dt = Math.min(0.05, iv / 1000), t0 = performance.now(); last = now;
   guard('simulazione', () => { if (S && !ui.paused && !ui.overlay && S.phase === 'play') for (let k = 0; k < ui.speed; k++) step(dt); });
-  guard('effetti', () => { if (S && (!ui.paused || ui.overlay === 'ended')) { updParts(dt); updHero(dt); } });
+  guard('effetti', () => { if (S && (!ui.paused || ui.overlay === 'ended')) { updParts(dt); updHero(dt); updNuke(dt); } });
   if (ui.sel.length && ui.sel.some(id => !ent(id))) ui.sel = ui.sel.filter(id => ent(id));
   if (resizeDue) { resizeDue = false; guard('misure', resize); }
   guard('camera', () => camScroll(dt));
@@ -112,12 +133,14 @@ function frame(now) {
   if ((mmT -= dt) <= 0) { mmT = 0.1; guard('minimappa', renderMini); }
   if ((uiT -= dt) <= 0) { uiT = 0.2; guard('pannello', () => { renderPanel(false); updateBar(); if (S && S.timeLimit) limitText(); if (S && !ui.overlay) latinaTick(t => toast(t)); }); guard('musica', () => { const m = musicFor(); if (m) { musicMission(S && S.mission, S && S.objective && S.objective.stage); musicMode(m); } });
     // pioggia e suoni ovattati dalla nebbia solo a partita aperta (non sotto menu e briefing)
-    guard('meteo', () => { const inGame = !!S && (!ui.overlay || ui.overlay === 'help' || ui.overlay === 'exit' || ui.overlay === 'ended'); weatherAudio(inGame ? wx.rain : 0, inGame ? wx.fog : 0); }); }
+    guard('aerei', airSound); guard('meteo', () => { const inGame = !!S && (!ui.overlay || ui.overlay === 'help' || ui.overlay === 'exit' || ui.overlay === 'ended'); weatherAudio(inGame ? wx.rain : 0, inGame ? wx.fog : 0); }); }
   if (running) guard('qualità', () => frameTick(iv, performance.now() - t0, null));
 }
 
 function start(data) {
   initLayout();
+  // versione di prova: avviso alla prima apertura dopo che la campagna è stata completata (client/campaign.js)
+  if (TRIAL && trialJustApplied()) setTimeout(() => toast(TRIAL_NOTE), 600);
   new ResizeObserver(resize).observe(cv);
   new ResizeObserver(resize).observe(mini);
   resize();
@@ -159,6 +182,9 @@ function heroFire(o = {}) {
   for (const e of [{ k: 'flash', x: from[0], y: from[1], s: o.big ? 9 : 6, w: 'VILLO', owner: P, tx: x, ty: y, ...extra }, { k: 'boom', x, y, size: o.big ? 2.4 : 1.5, owner: P, kind: 'shot', ...extra }]) { heroFx(e); fxSound(e); musicFx(e); }
   return { x, y, big: !!o.big };
 }
-window.__wz = { engine, ui, cam, fxs, get S() { return S; }, step: dt => step(dt), P, audio: audioState, music: musicState, fxq: qualityState, setFx: setPref, gfx: renderState, latina: latinaState, vets: veteransState, hero: heroState, heroFire };
+window.__wz = { engine, ui, cam, fxs, get S() { return S; }, step: dt => step(dt), P, audio: audioState, music: musicState, fxq: qualityState, setFx: setPref, gfx: renderState, latina: latinaState, vets: veteransState, hero: heroState, heroFire,
+  // Piano 11: nuke(x, y, { state, owner }) fa partire solo l'effetto di una bomba atomica (sgancio con conto alla
+  // rovescia, o subito 'boom'), senza il motore; nukeFx() lo stato degli effetti; air() gli aerei disegnati.
+  nuke: (x, y, o) => nukeTest(x, y, o), nukeFx: nukeState, air: airStats };
 
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});

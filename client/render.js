@@ -20,13 +20,28 @@ import { drawHero, drawHeroWreck, drawHeroFx, drawHeroFlash, heroFlash, heroLigh
 import { structShadow, drawStruct, drawRuin, beacons, WINDOWS } from './structs.js';
 import { drawWater, drawClouds, drawTrees, grade } from './atmos.js';
 import { nightLight, glow, LAMP, RED, GLOW_W } from './light.js';
-import { ruins, drawSmoke, drawHot, resetEffects, dust, vdust, clock, shakeAllowed } from './effects.js';
+import { ruins, drawSmoke, drawFlak, drawHot, resetEffects, dust, vdust, clock, shakeAllowed } from './effects.js';
 import { NIGHT, CHUNK } from './look.js';
 import { wx, weatherTick, weatherReset, drawWetGround, drawWeatherAir, drawRain, overcast, weatherState } from './weather.js';
+import { drawVehicle as drawGroundVehicle, vehicleExtent as groundExtent } from './vehicles.js';
+import { isAir, isBomber, isAirDesign, airPose, drawAir, drawAirShadow, airWash, drawAirWreck, drawHeliIcon, drawBomberIcon, heliExtent, airStats } from './air.js';
+import { drawNukeGround, drawNukeAir, drawNukeFlash, drawNukeAim, nukeLight, nukeLights, nukeFronts, resetNuke, nukeState } from './nuke.js';
+import { trackedBombers } from './alerts.js';
 
 export { spawnFx, updParts, unitSpawned, structPlaced, structBuilt, mark } from './effects.js';
 export { updHero } from './hero.js';
-export { drawVehicle, vehicleExtent, WEAPON_REACH } from './vehicles.js';
+export { WEAPON_REACH } from './vehicles.js';
+// Mezzi per le tessere e l'anteprima di Progetta: i progetti con i rotori sono elicotteri (air.js).
+export function drawVehicle(g, d, col, ang, tang, moving, t, rank = 0) {
+  if (CHASSIS[d.c] && CHASSIS[d.c].bomber) { drawBomberIcon(g, col === PAL[1] ? 1 : 0, ang); return; }
+  if (isAirDesign(d)) { drawHeliIcon(g, d, col === PAL[1] ? 1 : 0, ang, tang, t); return; }
+  drawGroundVehicle(g, d, col, ang, tang, moving, t, rank);
+}
+export function vehicleExtent(d) {
+  if (CHASSIS[d.c] && CHASSIS[d.c].bomber) return { back: 32, front: 32, half: 44 };
+  if (isAirDesign(d)) { const e = heliExtent(d); return { back: e.back, front: e.front, half: e.half }; }
+  return groundExtent(d);
+}
 
 let cv, ctx, mini, mctx, mmBase = null, vig = null;
 const fogC = document.createElement('canvas'); fogC.width = MW; fogC.height = MH;
@@ -83,13 +98,13 @@ export function updateFogImage() {
 // Nuova mappa o partita caricata (evento «world» del motore): via tutto lo stato visivo della partita precedente.
 // I tempi di S ripartono da capo, quindi un segnale o un'animazione rimasti avrebbero un'età senza senso.
 export function resetFx() {
-  resetEffects(); resetAnim(); weatherReset(); resetHero();
+  resetEffects(); resetAnim(); weatherReset(); resetHero(); resetNuke();
   barBg.length = 0; barCol.clear(); burnList.length = 0;
 }
 // Stato del disegno per i test: modo di cottura del terreno, pezzi pronti, visuale pronta.
 export function renderState() {
   const vr = { x0: cam.x, y0: cam.y, x1: cam.x + view.cw / cam.z, y1: cam.y + view.ch / cam.z };
-  return { ...terrainStats, ready: terrainReady(vr, variant()), night: !!(S && S.night), level: fxq.q.name, weather: weatherState(), liveries: liveryCount() };
+  return { ...terrainStats, ready: terrainReady(vr, variant()), night: !!(S && S.night), level: fxq.q.name, weather: weatherState(), liveries: liveryCount(), air: airStats() };
 }
 // Variante dei pezzi di terreno per il livello in uso: chiome cotte se gli alberi non sono vivi, tinta della notte
 // cotta se la tela della luce è spenta.
@@ -267,7 +282,24 @@ const TF = [1, 0, 0];
 function at(g, x, y, a, k = 1) { const m = TF[0] * k, c = Math.cos(a) * m, s = Math.sin(a) * m; g.setTransform(c, s, -s, c, TF[0] * x + TF[1], TF[0] * y + TF[2]); }
 const home = g => g.setTransform(TF[0], 0, 0, TF[0], TF[1], TF[2]);
 let lastR = 0, slow = 0;
-const selRing = [[], []], selBr = [[], []], seenUnits = [], seenStructs = [];
+const selRing = [[], []], selBr = [[], []], seenUnits = [], seenStructs = [], seenAir = [], airPoses = [];
+// Luci di posizione degli aerei: rossa a sinistra e verde a destra, bianca lampeggiante in coda (di notte anche
+// l'alone).
+function navLights(g, ct, night) {
+  if (!seenAir.length) return;
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < seenAir.length; i++) {
+    const u = seenAir[i], p = airPoses[i], c = Math.cos(p.a), s = Math.sin(p.a), big = isBomber(u), wx = big ? -12.5 : -1.3, wy = big ? 41.6 : 7.2 * ((u.d && CHASSIS[u.d.c] ? CHASSIS[u.d.c].size[0] : 15) / 15);
+    const z = 1 + p.alt / (big ? 900 : 400), blink = Math.sin(ct * 6 + u.id) > 0.75;
+    for (const [sd, col, img] of [[-1, '#ff5040', RED], [1, '#6dff8c', GLOW_W]]) {
+      const x = p.x + (c * wx - s * sd * wy) * z, y = p.y + (s * wx + c * sd * wy) * z;
+      g.globalAlpha = 1; g.fillStyle = col; g.beginPath(); g.arc(x, y, 1, 0, 7); g.fill();
+      if (night) glow(g, x, y, big ? 7 : 4, big ? 0.7 : 0.5, img);
+    }
+    if (blink) { const x = p.x - c * (big ? 30 : 18) * z, y = p.y - s * (big ? 30 : 18) * z; g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, 1.1, 0, 7); g.fill(); if (night) glow(g, x, y, big ? 10 : 6, 0.8, GLOW_W); }
+  }
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+}
 export function render(now) {
   const t = now / 1000, ct = clock(), g = ctx, z = cam.z, { dpr, cw, ch } = view, rm = reducedMotion(), Q = fxq.q, lvl = fxq.level;
   const dt = Math.min(0.05, Math.max(0, (now - lastR) / 1000)), run = !ui.paused && !ui.overlay;
@@ -306,7 +338,7 @@ export function render(now) {
   for (const e of seenStructs) structShadow(g, e);
   const so = { t, now: ct, k, aq: Q.aq, night: tinted, tinted, rm };
   for (const r of ruins) if (inView(r.x, r.y, 110)) drawRuin(g, r, so);
-  for (const w of fxs.wrecks) if (inView(w.x, w.y, 40)) (w.hero ? drawHeroWreck : drawWreck)(g, w, t, TF, lvl === 0);
+  for (const w of fxs.wrecks) if (inView(w.x, w.y, w.air ? 120 : 40) && !(w.air && w.t < w.air.dur)) (w.air ? drawAirWreck : w.hero ? drawHeroWreck : drawWreck)(g, w, t, TF, lvl === 0);
   burnList.length = 0;
   for (const e of seenStructs) {
     const st = fxs.settle.get(e.id), a = st ? ct - st.t0 : 9;
@@ -321,14 +353,17 @@ export function render(now) {
   }
   if (!night) for (const e of seenStructs) if (e.built >= 1) for (const [x, y, a, c] of beacons(e, t)) { g.globalAlpha = 0.4 + 0.6 * a; g.fillStyle = c; g.beginPath(); g.arc(x, y, 1.3, 0, 7); g.fill(); }
   g.globalAlpha = 1;
-  if (drawn.bare.size) drawTrees(g, vr, ct, fxs.fx, rm);
-  // mezzi in vista (con la posizione disegnata del fotogramma prima, per la luce)
-  seenUnits.length = 0;
-  for (const e of S.ents) if (e.kind === 'unit' && !e.dead && inView(e.x, e.y, 30) && canSee(P, e)) seenUnits.push(e);
+  if (drawn.bare.size) drawTrees(g, vr, ct, fxs.fx, rm, nukeFronts());
+  // atomica a terra: zona radioattiva, terreno illuminato, onda d'urto, ombra del fungo
+  drawNukeGround(g, inView, ct, rm);
+  // mezzi in vista (con la posizione disegnata del fotogramma prima, per la luce); gli aerei a parte, sopra tutto
+  seenUnits.length = 0; seenAir.length = 0;
+  for (const e of S.ents) if (e.kind === 'unit' && !e.dead && inView(e.x, e.y, isBomber(e) ? 140 : 50) && canSee(P, e)) (isAir(e) ? seenAir : seenUnits).push(e);
   // 3. notte: il mondo fin qui per la tela della luce (fari, lampade, finestre, fuochi)
   if (lightOn) {
     const units = seenUnits.map(u => { const v = poseOf(u.id); return { u, x: v ? v.x : u.x, y: v ? v.y : u.y, a: v ? v.a : u.ang }; });
-    nightLight(g, cv, { units, structs: seenStructs, fx: fxs.fx, wrecks: fxs.wrecks, ruins, parts: fxs.parts, proj, burning: burnList, t, vr, tf: TF, neon: lvl > 0, lights: heroLights(), flash: rm ? 0 : heroFlash() });
+    for (const u of seenAir) { const v = poseOf(u.id); units.push({ u, x: v ? v.x : u.x, y: v ? v.y : u.y, a: v ? v.a : u.ang, air: true }); }
+    nightLight(g, cv, { units, structs: seenStructs, fx: fxs.fx, wrecks: fxs.wrecks, ruins, parts: fxs.parts, proj, burning: burnList, t, vr, tf: TF, neon: lvl > 0, lights: heroLights().concat(nukeLights()), flash: Math.max(rm ? 0 : heroFlash(), nukeLight()) });
     home(g);
   }
   // 4. punti di raduno, anelli di selezione, mezzi, proiettili
@@ -357,6 +392,14 @@ export function render(now) {
     if (e.hp < e.max * 0.25) burnList.push(e);
   }
   home(g);
+  // aerei: assetto del volo e ombra a terra (sopra mezzi ed edifici, spostata dal sole di quanto sono alti)
+  airPoses.length = 0;
+  for (const e of seenAir) {
+    const v = unitPose(e, dt, ct, 0, rm), t0 = fxs.spawns.get(e.id), p = airPose(e, v, { dt, ct, rm, spawnAge: t0 == null ? 9 : ct - t0 });
+    airPoses.push(p); drawAirShadow(g, e, p); airWash(e, p, dt, run);
+    if (e.hp < e.max * 0.25) burnList.push(e);
+  }
+  home(g);
   drawProj(g, inView);
   // 5. fumo e polvere, poi fuoco e luci additive
   drawSmoke(g, inView, night);
@@ -371,7 +414,7 @@ export function render(now) {
       for (const [x, y, a, c] of beacons(e, t)) { g.globalAlpha = a; g.fillStyle = c; g.beginPath(); g.arc(x, y, 1.4, 0, 7); g.fill(); glow(g, x, y, 8, a * 0.7, c === '#ff5040' ? RED : LAMP); }
     }
     for (const e of seenUnits) {
-      if (e.owner !== P) continue;
+      if (e.owner !== P || isAir(e)) continue;
       const v = poseOf(e.id), { L, W } = unitDims(e), c = Math.cos(v ? v.a : e.ang), s = Math.sin(v ? v.a : e.ang), ux = v ? v.x : e.x, uy = v ? v.y : e.y;
       for (const sd of [-1, 1]) glow(g, ux + c * L / 2 - s * sd * W * 0.35, uy + s * L / 2 + c * sd * W * 0.35, 4, 0.8, GLOW_W);
       // la Macchina di Villo ha anche i fanali rossi dietro
@@ -388,8 +431,19 @@ export function render(now) {
   g.imageSmoothingEnabled = true;
   drawWeatherAir(g, vr, lvl, rm, night);
   drawFog(g);
+  // 6b. in aria, sopra la nebbia: aerei in volo (con le luci di posizione di notte), relitti che precipitano, atomica
+  const ao = { k, aq: Q.aq, night, lite: lvl === 0, rm, run, dt, ct };
+  home(g);
+  for (const w of fxs.wrecks) if (w.air && w.t < w.air.dur && inView(w.x, w.y, 120)) drawAirWreck(g, w, t, TF, lvl === 0);
+  for (let pass = 0; pass < 2; pass++) for (let i = 0; i < seenAir.length; i++) { if (isBomber(seenAir[i]) !== !!pass) continue; drawAir(g, seenAir[i], airPoses[i], TF, ao); }
+  home(g);
+  drawFlak(g, inView, night);
+  if (night || lvl >= 2) navLights(g, ct, night);
+  drawNukeAir(g, inView, ct, rm, TF);
+  home(g);
   drawRain(g, cw, ch, dpr, dt, lvl, rm, night);
   if (!rm) drawHeroFlash(g, cv.width, cv.height);
+  drawNukeFlash(g, cv.width, cv.height);
   home(g);
   for (const f of fxs.fx) if (f.k === 'mark') drawMark(g, f, rm);
   // nomi dei luoghi delle mappe disegnate: sopra la nebbia, sotto barre e selezioni; solo da vicino
@@ -426,6 +480,11 @@ export function render(now) {
     a.length = 0;
   }
   if (batchBars) { fillRects(g, 'rgba(0,0,0,0.65)', barBg); for (const [c, a] of barCol) fillRects(g, c, a); }
+  if (ui.nuke) {
+    // ordine «Sgancia»: cerchio del danno e dell'area radioattiva sul punto (telefono: il bersaglio da confermare)
+    const pt = layout.b ? ui.aim : hover.in ? screenToWorld(hover.x, hover.y) : null;
+    if (pt) drawNukeAim(g, pt.x, pt.y, ct, rm, !layout.b);
+  }
   if (ui.placing && hover.in) {
     const D = STRUCTS[ui.placing], w = screenToWorld(hover.x, hover.y);
     const tx = Math.floor(w.x / TILE - D.w / 2 + 0.5), ty = Math.floor(w.y / TILE - D.h / 2 + 0.5);
@@ -446,7 +505,8 @@ export function render(now) {
   // risorse, e attacca-muovi e piazzamento hanno il loro segnale sul pulsante e nella barra del piazzamento
   if (layout.b) return;
   g.font = '600 12px "IBM Plex Sans Condensed", sans-serif';
-  if (ui.amove) { g.fillStyle = 'rgba(17,20,18,0.85)'; g.fillRect(8, 8, 206, 24); g.fillStyle = '#e79a8f'; g.fillText('Attacca-muovi: scegli la destinazione', 16, 24); }
+  if (ui.nuke) { g.fillStyle = 'rgba(17,20,18,0.85)'; g.fillRect(8, 8, 262, 24); g.fillStyle = '#ff9c8c'; g.fillText('Sgancia: scegli il punto (Esc annulla)', 16, 24); }
+  else if (ui.amove) { g.fillStyle = 'rgba(17,20,18,0.85)'; g.fillRect(8, 8, 206, 24); g.fillStyle = '#e79a8f'; g.fillText('Attacca-muovi: scegli la destinazione', 16, 24); }
   else if (ui.placing) { g.fillStyle = 'rgba(17,20,18,0.85)'; g.fillRect(8, 8, 246, 24); g.fillStyle = '#f0c27a'; g.fillText(`${STRUCTS[ui.placing].name}: scegli il punto (Esc annulla)`, 16, 24); }
 }
 
@@ -510,9 +570,17 @@ export function drawMissionMap(c) {
   g.fillStyle = 'rgba(235,228,200,0.45)'; g.font = `500 ${Math.max(9, sc * 2.2)}px "IBM Plex Mono", monospace`; g.textAlign = 'left';
   for (let gy = 0; gy < 8; gy++) for (let gx = 0; gx < 8; gx++) if (!gx || !gy) g.fillText('ABCDEFGH'[gx] + (gy + 1), gx * W / 8 + 3, gy * H / 8 + sc * 2.6);
 }
+// Atomiche sulla minimappa: cerchio rosso lampeggiante sul punto d'impatto delle bombe che cadono, cerchio verde delle
+// zone radioattive.
+function miniNukes(g, sx, sy) {
+  const ns = nukeState(); if (!ns.drops.length && !ns.zones.length) return;
+  for (const z of ns.zones) { g.strokeStyle = 'rgba(196,239,98,0.85)'; g.lineWidth = 1.5; g.setLineDash([3, 2]); g.beginPath(); g.arc(z.x / TILE * sx, z.y / TILE * sy, ns.fallout / TILE * sx, 0, 7); g.stroke(); g.setLineDash([]); }
+  const on = Math.sin(performance.now() / 160) > 0;
+  for (const d of ns.drops) { g.strokeStyle = on ? '#ff4a3a' : 'rgba(255,74,58,0.4)'; g.lineWidth = 2; g.beginPath(); g.arc(d.x / TILE * sx, d.y / TILE * sy, ns.radius / TILE * sx, 0, 7); g.stroke(); }
+}
 export function renderMini() {
   if (!S || !mmBase) return;
-  const g = mctx, W = mini.width, H = mini.height, sx = W / MW, sy = H / MH;
+  const g = mctx, W = mini.width, H = mini.height, sx = W / MW, sy = H / MH, tracked = trackedBombers();
   g.imageSmoothingEnabled = false; g.drawImage(mmBase, 0, 0, W, H);
   g.imageSmoothingEnabled = true; g.drawImage(fogC, 0, 0, W, H);
   for (const e of S.ents) {
@@ -524,8 +592,24 @@ export function renderMini() {
       g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath();
       g.fillStyle = '#ffffff'; g.fill(); g.strokeStyle = '#d39233'; g.lineWidth = Math.max(1.2, r * 0.3); g.stroke();
     }
-    else { if (!canSee(P, e)) continue; g.fillStyle = e.owner === P ? '#f6dca8' : '#ff6f5f'; g.fillRect(e.x / TILE * sx - 1.5, e.y / TILE * sy - 1.5, 3, 3); }
+    else if (isBomber(e)) {
+      // bombardiere: sagoma ad ala più grande; quello nemico si segue anche fuori vista dopo l'allarme del decollo
+      if (e.owner !== P && !canSee(P, e) && !tracked.has(e.id)) continue;
+      const x = e.x / TILE * sx, y = e.y / TILE * sy, r = 6.5 * (W / (mini.clientWidth || W)), a = e.ang || 0, c = Math.cos(a), sn = Math.sin(a);
+      const P2 = (px, py) => [x + c * px * r - sn * py * r, y + sn * px * r + c * py * r];
+      g.beginPath(); for (const [i, q] of [[1, 0], [-0.4, -1], [-0.15, 0], [-0.4, 1]].entries()) { const [qx, qy] = P2(q[0], q[1]); if (i) g.lineTo(qx, qy); else g.moveTo(qx, qy); } g.closePath();
+      g.fillStyle = e.owner === P ? '#ffe3a8' : '#ff4a3a'; g.fill(); g.strokeStyle = '#120c0a'; g.lineWidth = Math.max(1, r * 0.25); g.stroke();
+      if (e.owner !== P) { const k = (S.time * 1.4) % 1; g.strokeStyle = `rgba(255,74,58,${(1 - k).toFixed(2)})`; g.lineWidth = r * 0.3; g.beginPath(); g.arc(x, y, r + k * r * 2.2, 0, 7); g.stroke(); }
+    }
+    else {
+      if (!canSee(P, e)) continue;
+      g.fillStyle = e.owner === P ? '#f6dca8' : '#ff6f5f';
+      // aerei: un piccolo rombo, i mezzi di terra un quadratino
+      if (isAir(e)) { const x = e.x / TILE * sx, y = e.y / TILE * sy; g.beginPath(); g.moveTo(x, y - 2.6); g.lineTo(x + 2.6, y); g.lineTo(x, y + 2.6); g.lineTo(x - 2.6, y); g.closePath(); g.fill(); }
+      else g.fillRect(e.x / TILE * sx - 1.5, e.y / TILE * sy - 1.5, 3, 3);
+    }
   }
+  miniNukes(g, sx, sy);
   g.strokeStyle = 'rgba(235,228,200,0.18)'; g.lineWidth = 1;
   for (let i = 1; i < 8; i++) { g.beginPath(); g.moveTo(i * W / 8, 0); g.lineTo(i * W / 8, H); g.moveTo(0, i * H / 8); g.lineTo(W, i * H / 8); g.stroke(); }
   // un segnale vale 4 s; età negativa o non numerica (segnale rimasto da un'altra partita) → scartato

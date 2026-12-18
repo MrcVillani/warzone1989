@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   TILE, MW, P, E, B0, GROUND, ROAD, PROPS, WEAPONS, CHASSIS, BUILDER, SIGHT, STRUCTS, WEATHER, WEATHER_MODES, WEATHER_VAR,
-  RANKS, RANK_XP, RANK_CALM, VETERANS_MAX, VETERANS_RANK, HERO, HERO_W, MISSIONS, TOWER_MG, DEFAULT_DESIGNS,
+  RANKS, RANK_XP, RANK_CALM, VETERANS_MAX, VETERANS_RANK, HERO, HERO_W, HERO_POWER, MISSIONS, TOWER_MG, DEFAULT_DESIGNS,
   S, terr, newGame, step, serialize, loadState, makeUnit, makeStruct, kill, damage, fire, hitDamage, armorOf, sightOf,
   offroadMul, setWeather, weatherTick, canSee, nearestEnemy, updateFog, followPath, updUnit, gainXp, rankFor, unitMaxHp,
   setRank, heroLevel, nearestFree, enqueue, unitCount, validDesign, isHeroDesign, missionTick, updateObjective,
@@ -20,6 +20,10 @@ const at = (tx, ty) => [(tx + 0.5) * TILE, (ty + 0.5) * TILE];
 // Casella percorribile libera vicino a (tx, ty).
 const free = (tx, ty) => { const f = nearestFree(tx, ty, false, 12); assert.ok(f, `nessuna casella libera vicino a ${tx},${ty}`); return f; };
 const hero = () => units(P, u => u.hero)[0];
+// Macchina di Villo «cento volte più potente» (scelta del proprietario): HERO.levels restano i numeri di riferimento e
+// punti struttura, danno e valore per l'IA si moltiplicano per HERO_POWER (in heroLevel); i test leggono il fattore dal
+// motore, mai il numero scritto a mano.
+const heroHp = i => HERO.levels[i].hp * HERO_POWER;
 
 /* ================= meteo ================= */
 
@@ -572,12 +576,12 @@ test('Macchina di Villo in tutte le 8 missioni: una sola, accanto al comando, li
     const h = hs[0], L = HERO.levels[i], hq = structs(P, 'hq')[0];
     assert.equal(h.hero, HERO.id);
     assert.deepEqual(S.hero, { id: h.id, down: false, backAt: null, rank: 0, xp: 0, lvl: i + 1 });
-    assert.equal(heroLevel(), L);
-    assert.equal(h.max, L.hp); assert.equal(h.hp, L.hp);
+    assert.deepEqual(heroLevel(), { ...L, hp: L.hp * HERO_POWER, dmg: L.dmg * HERO_POWER, worth: L.worth * HERO_POWER });
+    assert.equal(h.max, L.hp * HERO_POWER); assert.equal(h.hp, L.hp * HERO_POWER);
     assert.equal(armorOf(h), L.armor);
     assert.equal(h.speed, HERO.speed); assert.equal(h.water, false);
     assert.ok(Math.hypot(h.x - hq.x, h.y - hq.y) < 6 * TILE, `${M.id}: lontana dal comando`);
-    assert.equal(dStats(HERO.design, P).hp, L.hp);
+    assert.equal(dStats(HERO.design, P).hp, L.hp * HERO_POWER);
     assert.equal(units(E, u => u.hero).length, 0);
   });
 });
@@ -616,8 +620,11 @@ test('Bassi a palla: colpo grosso ogni terzo colpo, fx hero/big, danno ad area, 
   const rec = recordEvents();
   try {
     const shots = [];
+    // Bersagli molto robusti: con HERO_POWER la macchina li distruggerebbe al primo colpo, prenderebbe esperienza e
+    // salirebbe di grado, falsando il danno dei colpi dopo.
+    const tough = e => { e.hp = e.max = 1e7; return e; };
     for (let n = 1; n <= 6; n++) {
-      const t = makeUnit(E, { c: 'X', p: 'TR', w: 'MG' }, x, y), near = makeUnit(E, LMG, x + 2 * TILE, y);
+      const t = tough(makeUnit(E, { c: 'X', p: 'TR', w: 'MG' }, x, y)), near = tough(makeUnit(E, LMG, x + 2 * TILE, y));
       const h0 = t.hp, n0 = near.hp;
       fire(x - 150, y, 0, t, HERO_W, P, 12, h);
       shots.push({ dmg: h0 - t.hp, near: n0 - near.hp, t });
@@ -632,17 +639,17 @@ test('Bassi a palla: colpo grosso ogni terzo colpo, fx hero/big, danno ad area, 
       assert.equal(f.owner, P); assert.ok(Number.isFinite(f.tx) && Number.isFinite(f.ty));
       assert.equal(booms[i].hero, true); assert.equal(!!booms[i].big, big);
       assert.ok(booms[i].size > 0);
-      const want = hitDamage(shots[i].t, L.dmg * (big ? HERO_W.bigDmg : 1), HERO_W);
+      const want = hitDamage(shots[i].t, L.dmg * HERO_POWER * (big ? HERO_W.bigDmg : 1), HERO_W);
       assert.ok(Math.abs(shots[i].dmg - want) < 1e-6, `colpo ${i + 1}: ${shots[i].dmg} invece di ${want}`);
       // a due caselle: fuori dall'area normale (1,5), dentro quella grossa (2,4)
       assert.equal(shots[i].near > 0, big, `colpo ${i + 1}: area`);
     });
-    assert.equal(h.shots, 6);
+    assert.equal(h.shots, 6); assert.equal(h.rank, 0, 'nessuna promozione durante la prova');
     // il grado vale anche per lei
     setRank(h, 3);
-    const t = makeUnit(E, { c: 'X', p: 'TR', w: 'MG' }, x, y), h0 = t.hp;
+    const t = tough(makeUnit(E, { c: 'X', p: 'TR', w: 'MG' }, x, y)), h0 = t.hp;
     fire(x - 150, y, 0, t, HERO_W, P, 12, h);
-    assert.ok(Math.abs((h0 - t.hp) - hitDamage(t, L.dmg * RANKS[3].dmg, HERO_W)) < 1e-6);
+    assert.ok(Math.abs((h0 - t.hp) - hitDamage(t, L.dmg * HERO_POWER * RANKS[3].dmg, HERO_W)) < 1e-6);
     // i colpi normali degli altri mezzi non hanno hero
     const u = makeUnit(P, LMG, x - 100, y);
     fire(u.x, u.y, 0, t, WEAPONS.MG, P, 10, u);
@@ -672,7 +679,7 @@ test('Macchina di Villo distrutta: non fa perdere, torna dopo HERO.respawn secon
     S.time = S.hero.backAt - 0.01; step(0.05);
     h = hero();
     assert.ok(h, 'è tornata');
-    assert.equal(h.rank, 2); assert.equal(h.xp, 6); assert.equal(h.hp, h.max); assert.equal(h.max, Math.round(HERO.levels[1].hp * RANKS[2].hp));
+    assert.equal(h.rank, 2); assert.equal(h.xp, 6); assert.equal(h.hp, h.max); assert.equal(h.max, Math.round(heroHp(1) * RANKS[2].hp));
     assert.deepEqual(S.hero, { id: h.id, down: false, backAt: null, rank: 2, xp: 6, lvl: 2 });
     const back = rec.of('hero').at(-1);
     assert.equal(back.state, 'back'); assert.equal(back.x, h.x); assert.equal(back.y, h.y);
@@ -713,7 +720,7 @@ test('la Macchina di Villo prende esperienza come gli altri e la tiene in S.hero
   } finally { rec.stop(); }
   // grado portato dalla campagna
   mission(4, { hero: { rank: 1, xp: 11 } });
-  assert.equal(hero().rank, 3); assert.equal(hero().xp, 11); assert.equal(hero().max, Math.round(HERO.levels[4].hp * 1.3));
+  assert.equal(hero().rank, 3); assert.equal(hero().xp, 11); assert.equal(hero().max, Math.round(heroHp(4) * 1.3));
   mission(4, { hero: { rank: 'x', xp: -3 } });
   assert.equal(hero().rank, 0); assert.equal(hero().xp, 0);
 });
@@ -724,7 +731,7 @@ test('salvataggi di missione con la Macchina di Villo: i nuovi la conservano, i 
   let st = roundTrip();
   loadState(st);
   assert.equal(S.hero.id, id); assert.equal(hero().id, id); assert.equal(S.hero.lvl, 3);
-  assert.equal(hero().max, HERO.levels[2].hp);
+  assert.equal(hero().max, heroHp(2));
   run(5);
   // salvataggio di prima della Macchina di Villo: niente campo hero e niente mezzo
   st = roundTrip(); delete st.hero; st.ents = st.ents.filter(e => !e.hero);

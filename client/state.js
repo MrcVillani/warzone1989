@@ -15,6 +15,8 @@ export const ui = {
   // Disposizione B (telefono): drawer = cassetto aperto (build, prod, res, des, sel, menu) o null; ghost = punto del
   // mondo dove sta l'edificio da piazzare (centro dell'edificio); miniBig = minimappa ingrandita.
   drawer: null, ghost: null, miniBig: false,
+  // Ordine «Sgancia» (sgancia.js): nuke = id del bombardiere in mira (0 = no); aim = punto scelto sul telefono.
+  nuke: 0, aim: null,
 };
 export const cam = { x: 0, y: 0, z: 1 };
 export const view = { dpr: 1, cw: 800, ch: 600 };

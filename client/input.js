@@ -11,6 +11,7 @@ import { overlayEscape } from './screens.js';
 import { uiSfx } from './audio.js';
 import { layout } from './layout.js';
 import { closeDrawer, nearGhost, moveGhost, syncGhost } from './drawer.js';
+import { toggleNuke, cancelNuke, confirmNuke, moveAim, nearAim } from './sgancia.js';
 
 // Gesti touch: soglie di movimento e di tempo per distinguere tocco, trascinamento, tocco lungo e doppio tocco.
 // I tempi si misurano sugli istanti degli eventi (evTime); il doppio tocco ha un po' di margine (400 ms) per i
@@ -21,6 +22,8 @@ const SNAP_PX = 32; // raggio di aggancio del tocco ai propri mezzi, in pixel de
 const ZMIN = 0.55, ZMAX = 1.7, ZMIN_T = 0.45, ZMAX_T = 2.0;
 // Vibrazione breve, se il dispositivo la permette (su Android serve il permesso VIBRATE); altrimenti niente.
 export function buzz(ms = 18) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* niente */ } }
+// Edifici che producono mezzi (e hanno il punto di raduno).
+export const isProducer = s => s.type === 'factory' || s.type === 'hq' || s.type === 'airfield';
 const plural = n => `${n} ${n === 1 ? 'mezzo' : 'mezzi'}`;
 
 // Entità sotto il punto. Su touch l'area dei mezzi è più ampia: almeno 22 px di raggio sullo schermo.
@@ -43,7 +46,7 @@ export function pickAt(wx, wy, touch) {
 export function commandAt(wx, wy, touch) {
   const units = selUnits();
   if (!units.length) {
-    const prods = selStructs().filter(s => s.type === 'factory' || s.type === 'hq');
+    const prods = selStructs().filter(isProducer);
     if (prods.length) { prods.forEach(s => { s.rally = [wx, wy]; }); mark(wx, wy, '#f0c27a'); uiSfx('ordMove'); }
     return;
   }
@@ -94,11 +97,13 @@ export function tryPlace(wx, wy) {
 // (come il clic destro); con solo una fabbrica o il comando selezionati imposta il punto di raduno.
 function clickAt(px, py, touch, shift, dbl, picked) {
   const w = screenToWorld(px, py);
+  // «Sgancia»: sul computer il clic sgancia; sul telefono il tocco sposta il mirino (poi ✓)
+  if (ui.nuke) { if (layout.b) moveAim(w.x, w.y); else confirmNuke(w.x, w.y); return; }
   if (ui.placing) { tryPlace(w.x, w.y); return; }
   if (ui.amove) { commandAt(w.x, w.y, touch); return; }
   const hit = picked !== undefined ? picked : pickAt(w.x, w.y, touch);
   const ownHit = hit && hit.owner === P && !buildTarget(hit);
-  if (!ownHit && (selUnits().length || selStructs().some(s => s.type === 'factory' || s.type === 'hq'))) { commandAt(w.x, w.y, touch); return; }
+  if (!ownHit && (selUnits().length || selStructs().some(isProducer))) { commandAt(w.x, w.y, touch); return; }
   if (hit) {
     if (hit.owner === P && dbl && hit.kind === 'unit') { selectSameType(hit); return; }
     if (shift && hit.owner === P) { const i = ui.sel.indexOf(hit.id); const ns = ui.sel.slice(); if (i >= 0) ns.splice(i, 1); else ns.push(hit.id); setSel(ns); }
@@ -132,6 +137,7 @@ function ghostTo(px, py) { const w = screenToWorld(px, py); moveGhost(w.x, w.y);
 // di un doppio tocco possono essere gestiti più distanti di quanto non siano stati fatti).
 function tapAt(px, py, t = performance.now()) {
   if (ui.placing && ui.ghost) { ghostTo(px, py); return; }
+  if (ui.nuke) { clickAt(px, py, true, false, false, null); return; }
   const hit = ui.placing || ui.amove ? null : pickTouch(px, py), now = t;
   const dbl = !!hit && hit.kind === 'unit' && hit.owner === P && lastTap.id === hit.id && now - lastTap.t < DBL_MS;
   lastTap = { t: dbl ? 0 : now, id: hit ? hit.id : 0, x: px, y: py };
@@ -141,6 +147,7 @@ function tapAt(px, py, t = performance.now()) {
 // (o su un nemico) con dei mezzi armati selezionati = attacca-muovi lì; altrimenti come un tocco.
 function longTapAt(px, py) {
   if (ui.placing && ui.ghost) { ghostTo(px, py); return; }
+  if (ui.nuke) { clickAt(px, py, true, false, false, null); return; }
   if (ui.placing) { clickAt(px, py, true, false, false); return; }
   const hit = pickTouch(px, py);
   if (hit && hit.owner === P && hit.kind === 'unit') { selectSameType(hit); return; }
@@ -173,6 +180,7 @@ export function recallSquad(k, center) {
 
 // Deseleziona (Esc o pulsante «Deseleziona»): prima annulla un piazzamento o un attacca-muovi in corso.
 export function deselect() {
+  if (ui.nuke) { cancelNuke(); return; }
   if (ui.placing || ui.amove) { ui.placing = null; ui.ghost = null; ui.amove = false; ui.key = ''; return; }
   setSel([]);
 }
@@ -264,7 +272,8 @@ export function initInput(cv, mini) {
     if (ptrs.size > 2) return;
     if (e.pointerType === 'mouse') {
       if (e.button === 2) {
-        if (ui.placing) { ui.placing = null; ui.key = ''; } else if (ui.amove) ui.amove = false;
+        if (ui.nuke) cancelNuke();
+        else if (ui.placing) { ui.placing = null; ui.key = ''; } else if (ui.amove) ui.amove = false;
         else { const w = screenToWorld(x, y); commandAt(w.x, w.y, false); }
         return;
       }
@@ -272,7 +281,7 @@ export function initInput(cv, mini) {
       if (e.button === 0) drag = { type: 'box', sx: x, sy: y, x, y, moved: false, shift: e.shiftKey, touch: false };
     } else {
       // Piazzamento con conferma: il dito sull'edificio lo trascina (altrove scorre la mappa come sempre).
-      if (nearGhost(x, y)) { const w = screenToWorld(x, y); drag = { type: 'ghost', x, y, ox: ui.ghost.x - w.x, oy: ui.ghost.y - w.y }; return; }
+      if (nearGhost(x, y) || nearAim(x, y)) { const w = screenToWorld(x, y), gp = ui.nuke ? ui.aim : ui.ghost; drag = { type: 'ghost', x, y, ox: gp.x - w.x, oy: gp.y - w.y }; return; }
       // Dito: scorre la mappa; fermo e veloce = tocco; fermo per LONG_MS = tocco lungo (poi trascinare = riquadro).
       const now = performance.now();
       const t0 = evTime(e, now), d = { type: 'touch', state: 'press', sx: x, sy: y, x, y, cx: cam.x, cy: cam.y, t0, hist: [{ t: t0, x, y }], timer: 0, halted };
@@ -392,7 +401,9 @@ export function initInput(cv, mini) {
     if (k === ' ') { spaceDown = true; e.preventDefault(); return; }
     if (k.startsWith('Arrow')) { keys.add(k); e.preventDefault(); return; }
     // Esc: prima annulla piazzamento, attacca-muovi e selezione; senza niente da annullare chiude il cassetto
-    if (k === 'Escape') { if (layout.b && ui.drawer && !ui.sel.length && !ui.placing && !ui.amove) closeDrawer(); else deselect(); return; }
+    if (k === 'Escape') { if (layout.b && ui.drawer && !ui.sel.length && !ui.placing && !ui.amove && !ui.nuke) closeDrawer(); else deselect(); return; }
+    // B: «Sgancia» con il bombardiere strategico (di nuovo B annulla)
+    if (lk === 'b' && !e.ctrlKey && !e.metaKey) { toggleNuke(); return; }
     if (lk === 'a' && !e.ctrlKey && !e.metaKey) { if (selUnits().some(u => !u.builder)) ui.amove = true; return; }
     if (lk === 's' && !e.ctrlKey && !e.metaKey) { cmdStop(selUnits()); return; }
     if (lk === 'h') { const hq = S.ents.find(x => x.owner === P && x.type === 'hq' && !x.dead); if (hq) centerOn(hq.x, hq.y); return; }
@@ -441,4 +452,4 @@ export function camScroll(dt) {
   if (vx || vy) { cam.x += vx * sp * dt; cam.y += vy * sp * dt; clampCam(); }
   syncGhost();
 }
-function dragGhost(d) { const w = screenToWorld(d.x, d.y); moveGhost(w.x + d.ox, w.y + d.oy); }
+function dragGhost(d) { const w = screenToWorld(d.x, d.y); if (ui.nuke) moveAim(w.x + d.ox, w.y + d.oy); else moveGhost(w.x + d.ox, w.y + d.oy); }

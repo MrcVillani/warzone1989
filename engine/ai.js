@@ -1,10 +1,11 @@
 // IA del Direttorio Ferreo: economia, ricerca, edifici, produzione e attacchi a ondate.
 // La stessa IA può guidare il lato del giocatore (aiTick(P), con S.autoplay): stato in S.aiP, tempi in AI_PLAYER;
 // in missione persegue l'obiettivo (in «tieni le pompe» e «resisti» difende e non attacca).
-import { TILE, MW, P, E, STRUCTS, CHASSIS, PROPS, WEAPONS, TECH_BY, AI_TECH, AI_TECH_P, AI_STALL, AI_ARMY, AI_RECALL, AI_PLAYER, BUILDER, UNIT_CAP } from './data.js';
-import { S, occ, idx, deposits, explored, emit, dStats, armorOf, enemyCfg, makeUnit, homeOf, heroLevel } from './world.js';
+import { TILE, MW, P, E, STRUCTS, CHASSIS, PROPS, WEAPONS, TECH_BY, AI_TECH, AI_TECH_P, AI_STALL, AI_ARMY, AI_RECALL, AI_PLAYER, AI_AIR, BUILDER, UNIT_CAP, NUKE } from './data.js';
+import { S, occ, idx, deposits, explored, emit, dStats, armorOf, enemyCfg, makeUnit, homeOf, heroLevel, canSee } from './world.js';
 import { passable, nearestFree, reachMap, reachableAdj, formation } from './path.js';
-import { cmdMove, cmdBuild, canPlace, placeStruct, enqueue, techAvail, startResearch, demolish, unitCount } from './orders.js';
+import { cmdMove, cmdBuild, canPlace, placeStruct, enqueue, techAvail, tierAvail, tierDone, startResearch, demolish, unitCount, bomberCount, queueBomber, orderNuke } from './orders.js';
+import { edist } from './combat.js';
 import { ftile, gridRef } from './util.js';
 
 // R: caselle raggiungibili dai genieri (reachMap); il posto scelto deve avere almeno una casella accanto raggiungibile.
@@ -25,20 +26,24 @@ function aiSpot(o, type, base, forward, R, toward) {
 // un'arma principale forte; in piccola quota riparatori e artiglieria, anticarro quando il giocatore ha mezzi corazzati.
 // Il giocatore guidato dall'IA, se l'acqua allunga molto la strada verso il nemico (hoverUseful), fa hovercraft
 // per la quota AI_PLAYER.hover dei mezzi; il nemico non li usa (così la schermaglia resta quella di sempre).
-export function aiDesign(o) {
+// air: progetto per l'aeroporto (propulsione a rotori; niente artiglieria né lanciafiamme). Con almeno due aerei
+// nemici in campo una parte dei mezzi a terra monta la contraerea, se ricercata.
+export function aiDesign(o, air) {
   const T = S.tech[o], r = Math.random;
   const c = T.chX && r() < 0.45 ? 'X' : T.chH && r() < 0.6 ? 'H' : T.chM && r() < 0.85 ? 'M' : 'L';
   const heavy = c === 'H' || c === 'X';
   let p = T.prTR && heavy && r() < 0.55 ? 'TR' : T.prT && r() < (heavy ? 0.75 : 0.4) ? 'T' : T.prHT && r() < 0.85 ? 'HT' : 'W';
   if (o === P && T.prV && hoverUseful(o) && r() < (AI_PLAYER.hover ?? 0.7)) p = 'V';
-  let n = 0, sup = 0, art = 0, foes = 0, armored = 0;
+  if (air) p = 'AIR';
+  let n = 0, sup = 0, art = 0, foes = 0, armored = 0, aa = 0, foeAir = 0;
   for (const e of S.ents) {
-    if (e.dead || e.kind !== 'unit' || e.builder) continue;
-    if (e.owner === o) { n++; const f = WEAPONS[e.d.w].family; if (f === 'support') sup++; else if (f === 'artillery') art++; }
-    else { foes++; if (armorOf(e) >= 4) armored++; }
+    if (e.dead || e.kind !== 'unit' || e.builder || e.bomber) continue;
+    if (e.owner === o) { n++; const f = WEAPONS[e.d.w].family; if (f === 'support') sup++; else if (f === 'artillery') art++; if (e.d.w === 'AA') aa++; }
+    else { foes++; if (armorOf(e) >= 4) armored++; if (e.air) foeAir++; }
   }
   let w;
-  if (T.wRP && n >= 5 && sup < n * 0.1 && r() < 0.5) w = 'RP';
+  if (!air && T.wAA && foeAir >= 2 && aa < Math.max(2, n * 0.25) && r() < 0.6) w = 'AA';
+  else if (T.wRP && n >= 5 && sup < n * 0.1 && r() < 0.5) w = 'RP';
   else if ((T.wHW || T.wMO) && n >= 6 && art < n * 0.15 && r() < 0.5) w = T.wHW && r() < 0.8 ? 'HW' : T.wMO ? 'MO' : 'HW';
   else if (T.wAT && foes >= 3 && armored >= foes * 0.3 && r() < 0.6) w = 'AT';
   else {
@@ -50,8 +55,37 @@ export function aiDesign(o) {
     if (ws.length > 1 && r() < 0.8) ws.shift();
     w = ws[Math.floor(r() * ws.length)];
   }
+  if (air && (WEAPONS[w].family === 'artillery' || w === 'FL')) w = T.wMRL ? 'MRL' : T.wRK ? 'RK' : T.wHMG ? 'HMG' : 'MG';
   return { c, p, w };
 }
+// Valore di un bersaglio per la bomba atomica: edifici al loro costo (il comando 1200; i cantieri metà), mezzi al loro
+// valore; la Macchina di Villo non conta (con i suoi punti struttura la bomba non la ferma).
+const nukeValue = e => e.kind === 'struct' ? (e.type === 'hq' ? 1200 : STRUCTS[e.type].cost * (e.built >= 1 ? 1 : 0.5)) : e.hero ? 0 : e.builder ? BUILDER.cost : unitWorth(e);
+// Punto d'impatto della bomba atomica per il lato o: il centro di un'entità avversaria che il lato conosce (vista, o
+// edificio già scoperto) dove la somma dei valori avversari entro NUKE.radius, pesati come il danno (1 − d/raggio), è
+// massima, tolto una volta e mezza il valore dei propri mezzi colpiti. Mai a meno di NUKE.radius + AI_AIR.safe caselle
+// da un edificio proprio. null se nessun punto vale almeno AI_AIR.nukeMin.
+function nukeSides(o) {
+  const known = e => canSee(o, e) || (e.kind === 'struct' && o === P && e.seen);
+  return { foes: S.ents.filter(e => !e.dead && e.owner === 1 - o && known(e)), own: S.ents.filter(e => !e.dead && e.owner === o && !e.bomber) };
+}
+// Valore di un punto d'impatto per il lato o (vedi nukeTarget); -Infinity se è troppo vicino a un edificio proprio.
+function nukeScore(pt, foes, own) {
+  const R = NUKE.radius * TILE, safe = R + (AI_AIR.safe ?? 2) * TILE;
+  if (own.some(e => e.kind === 'struct' && Math.abs(e.x - pt.x) < safe + 100 && Math.abs(e.y - pt.y) < safe + 100 && edist(pt, e) <= safe)) return -Infinity;
+  let v = 0;
+  for (const e of foes) { if (Math.abs(e.x - pt.x) > R + 100 || Math.abs(e.y - pt.y) > R + 100) continue; const d = edist(pt, e); if (d < R) v += nukeValue(e) * (1 - d / R); }
+  for (const e of own) { if (e.kind !== 'unit' || Math.abs(e.x - pt.x) > R || Math.abs(e.y - pt.y) > R) continue; const d = Math.hypot(e.x - pt.x, e.y - pt.y); if (d < R) v -= 1.5 * nukeValue(e) * (1 - d / R); }
+  return v;
+}
+export function nukeTarget(o) {
+  const { foes, own } = nukeSides(o);
+  let best = null, bv = AI_AIR.nukeMin ?? 900;
+  for (const c of foes) { const v = nukeScore({ x: c.x, y: c.y }, foes, own); if (v > bv) { bv = v; best = c; } }
+  return best && { x: best.x, y: best.y, value: Math.round(bv) };
+}
+// Il punto già scelto vale ancora (almeno metà di AI_AIR.nukeMin, e lontano dagli edifici propri)?
+function nukeStillGood(o, x, y) { const { foes, own } = nukeSides(o); return nukeScore({ x, y }, foes, own) >= (AI_AIR.nukeMin ?? 900) * 0.5; }
 const tileOf = u => [ftile(u.x), ftile(u.y)];
 // L'acqua allunga la strada via terra dalla base del lato verso il comando nemico più vicino di almeno
 // AI_PLAYER.hoverGain volte rispetto a quella sull'acqua (o la base si raggiunge solo dall'acqua). Si calcola una volta
@@ -114,8 +148,8 @@ function foeTarget(foe, fx, fy) {
 }
 // Valore di un gruppo di mezzi: somma dei costi dei progetti. foeWorth (lo usa solo il giocatore guidato dall'IA):
 // l'esercito del lato più le sue torrette e i suoi bunker, contati per AI_PLAYER.defW volte il loro costo.
-// La Macchina di Villo vale quanto dice il suo livello (HERO.levels[].worth).
-const unitWorth = u => u.builder ? 0 : u.hero ? heroLevel().worth : CHASSIS[u.d.c].cost + PROPS[u.d.p].cost + WEAPONS[u.d.w].cost;
+// La Macchina di Villo vale quanto dice il suo livello (HERO.levels[].worth per HERO_POWER, letto da heroLevel).
+const unitWorth = u => u.builder ? 0 : u.hero ? heroLevel().worth : u.bomber ? NUKE.cost : CHASSIS[u.d.c].cost + PROPS[u.d.p].cost + WEAPONS[u.d.w].cost;
 const worth = list => list.reduce((a, u) => a + unitWorth(u), 0);
 function foeWorth(foe) {
   let v = 0;
@@ -182,9 +216,32 @@ export function aiTick(o = E) {
     for (const e of S.ents) if (!e.dead && e.owner === foe && e.type === 'hq') { const d = Math.hypot(e.tx + 1 - base.x, e.ty + 1 - base.y); if (d < bd) { bd = d; toward = { x: e.tx + 1, y: e.ty + 1 }; } }
   }
   if (waves === 'edge' && S.time >= ai.nextAttack) edgeWave(o, ai, D);
-  const builders = units.filter(u => u.builder), army = units.filter(u => !u.builder);
+  // Il bombardiere strategico non fa parte dell'esercito: ha i suoi ordini (più sotto).
+  const builders = units.filter(u => u.builder), army = units.filter(u => !u.builder && !u.bomber);
   const count = t => structs.filter(s => s.type === t).length;
   const res = () => S.res[o];
+  // Aerei: airOn = la configurazione del lato li usa (DIFF[].air in schermaglia, S.ecfg.air in missione, AI_PLAYER.air
+  // per il giocatore), il livello IV è aperto e almeno AI_AIR.tier3 ricerche di livello III sono completate; allora
+  // rotori, aeroporto, Programma Atomo e bombardiere. Con aerei o un aeroporto avversari visti negli ultimi 300 s
+  // (ai.airSeen) ricerca la contraerea e alza qualche torre contraerea, a ogni difficoltà. Senza aerei in campo nessuno
+  // di questi controlli cambia la partita.
+  const airOn = !!D.air && tierAvail(o, 4) && tierDone(o, 3) >= (AI_AIR.tier3 ?? 4);
+  let foeAir = 0, foeBomber = false, foeField = false;
+  for (const e of S.ents) {
+    if (e.dead || e.owner !== foe) continue;
+    if (e.air && canSee(o, e)) { foeAir++; if (e.bomber) foeBomber = true; }
+    else if (e.type === 'airfield' && (canSee(o, e) || (o === P && e.seen))) foeField = true;
+  }
+  if (foeAir || foeField) ai.airSeen = S.time;
+  if (foeBomber) ai.bomberSeen = S.time;
+  // Il giocatore guidato dall'IA non vede la base avversaria: se usa gli aerei si aspetta che li usi anche l'avversario
+  // (contraerea e due torri anche senza averne visti). Il Direttorio di solito vede tutto e reagisce a ciò che vede.
+  const guess = o === P && airOn;
+  const airThreat = guess || (ai.airSeen != null && S.time - ai.airSeen < 300);
+  const aaWant = Math.min(AI_AIR.aaTowers ?? 4, Math.max(foeField ? 3 : guess ? 2 : 0, Math.ceil(foeAir / 2), ai.bomberSeen != null && S.time - ai.bomberSeen < 600 ? 99 : 0));
+  const wantBomber = airOn && !!S.tech[o].nuke && bomberCount(o) < NUKE.max && S.time >= (S.nukeReady ? S.nukeReady[o] : 0);
+  // Mette da parte il gasolio del bombardiere solo con un esercito di almeno AI_AIR.saveArmy mezzi e la base tranquilla.
+  const saveBomber = wantBomber && army.length >= (AI_AIR.saveArmy ?? 6) && !(ai.alert && S.time - ai.alert.t < 10);
   // genieri
   if (build && hq && hq.built >= 1 && !hq.queue.length && builders.length < (S.time > 360 ? 4 : 3) && res() >= BUILDER.cost) enqueue(hq, null, o);
   // ricerca
@@ -193,7 +250,8 @@ export function aiTick(o = E) {
   // Il giocatore usa AI_TECH_P (tutte le ricerche) e, se servono gli hovercraft, li ricerca appena può.
   const order = o === E ? AI_TECH : AI_TECH_P;
   for (const lab of structs.filter(s => s.type === 'lab' && s.built >= 1 && !s.rs)) {
-    const next = (o === P && techAvail(o, 'prV') && hoverUseful(o) ? 'prV' : null) || order.find(id => techAvail(o, id));
+    const pri = (airThreat ? ['wAA'] : []).concat(airOn ? ['prAIR', 'nuke'] : []);
+    const next = (o === P && techAvail(o, 'prV') && hoverUseful(o) ? 'prV' : null) || pri.find(id => techAvail(o, id)) || order.find(id => techAvail(o, id));
     if (next && res() >= TECH_BY[next].cost + 40) startResearch(o, lab, next);
     else if (next && army.length >= 3) resReserve = TECH_BY[next].cost;
   }
@@ -238,6 +296,8 @@ export function aiTick(o = E) {
     if (dep) plan = { type: 'pump', tx: dep.x, ty: dep.y };
     else if (count('factory') === 0 && (D.factories ?? 2) > 0) { if (res() >= 200) plan = aiSpot(o, 'factory', base, false, reachB(), toward); }
     else if (count('lab') === 0 && S.time > 40) { if (res() >= 150) plan = aiSpot(o, 'lab', base, false, reachB(), toward); }
+    else if (airOn && S.tech[o].prAIR && count('airfield') === 0) { if (res() >= 340) plan = aiSpot(o, 'airfield', base, false, reachB(), toward); }
+    else if (airThreat && S.tech[o].wAA && count('aatower') < aaWant && res() >= 180) plan = aiSpot(o, 'aatower', base, false, reachB(), toward);
     else if (count('tower') < towers && res() >= 190) plan = aiSpot(o, 'tower', base, true, reachB(), toward);
     else if (S.tech[o].stBK && count('bunker') < Math.min(3, 1 + Math.floor((S.time - 300) / 240)) && res() >= 380) plan = aiSpot(o, 'bunker', base, true, reachB(), toward);
     else if (count('factory') < (D.factories ?? 2) && (S.time > 300 || (o === P && res() >= 600)) && res() >= 260) plan = aiSpot(o, 'factory', base, false, reachB(), toward);
@@ -260,7 +320,8 @@ export function aiTick(o = E) {
   const rallyFor = e => { if (!rallies) return rally; let b = rallies[0], bd = 1e18; for (const r of rallies) { const d = (r.x - e.x) ** 2 + (r.y - e.y) ** 2; if (d < bd) { bd = d; b = r; } } return b.r; };
   // produzione
   const freeDeps = deposits.some(d => !occ[d.x + d.y * MW] && !skip.includes(d.x + d.y * MW) && Math.hypot(d.x - base.x, d.y - base.y) < 28);
-  const reserve = (freeDeps ? 50 : 0) + (count('lab') === 0 && S.time > 40 ? 150 : 0) + resReserve;
+  // Con il bombardiere da fare, la produzione lascia da parte il suo costo finché non è in coda.
+  const reserve = (freeDeps ? 50 : 0) + (count('lab') === 0 && S.time > 40 ? 150 : 0) + (airOn && S.tech[o].prAIR && count('airfield') === 0 ? 300 : 0) + resReserve + (saveBomber && structs.some(s => s.type === 'airfield' && s.built >= 1) ? NUKE.cost : 0);
   // Il limite AI_ARMY conta anche i mezzi già in coda nelle fabbriche (anche quelle ancora in costruzione).
   const factories = structs.filter(s => s.type === 'factory');
   let armyN = army.length + factories.reduce((a, f) => a + f.queue.filter(q => q.d).length, 0);
@@ -270,6 +331,41 @@ export function aiTick(o = E) {
     if (f.queue.length < 2 && armyN < AI_ARMY) {
       const d = f.aiNext || (f.aiNext = aiDesign(o));
       if (res() >= dStats(d, o).cost + reserve && enqueue(f, d, o)) { f.aiNext = null; armyN++; }
+    }
+  }
+  // aeroporti: prima il bombardiere (quando si può), poi, se non mette da parte il gasolio per lui, qualche aereo, fino a
+  // AI_AIR.share dell'esercito (almeno 2).
+  if (build) for (const af of structs.filter(s => s.type === 'airfield' && s.built >= 1)) {
+    af.rally = rallyFor(af);
+    if (wantBomber && res() >= NUKE.cost) { if (queueBomber(o, af.id)) continue; }
+    if (saveBomber || !airOn || af.queue.length >= 1 || armyN >= AI_ARMY) continue;
+    const airN = army.filter(u => u.air).length + af.queue.length;
+    if (airN >= Math.max(2, Math.round(army.length * (AI_AIR.share ?? 0.2)))) continue;
+    const d = af.aiNext || (af.aiNext = aiDesign(o, true));
+    if (res() >= dStats(d, o).cost + reserve && enqueue(af, d, o)) { af.aiNext = null; armyN++; }
+  }
+  // bombardiere: sgancia sul punto che vale di più (nukeTarget), altrimenti aspetta sopra l'aeroporto; in volo, se
+  // il punto non vale più (bersagli spariti, mezzi propri arrivati lì), ne sceglie un altro o torna ad aspettare.
+  // Chi non vede la base avversaria (il giocatore guidato dall'IA) dopo AI_AIR.blind secondi di attesa manda il
+  // bombardiere «alla cieca» sul centro della base di partenza avversaria (campo blind del bombardiere: 1 in volo,
+  // 2 deciso): lungo la strada scopre i bersagli e, a meno di 10 caselle, sceglie il migliore che vede o sgancia lì.
+  for (const b of units) {
+    if (!b.bomber || b.spent) continue;
+    if (b.order.t === 'nuke' && b.blind) {
+      if (b.blind === 1 && Math.hypot(b.x - b.order.x, b.y - b.order.y) <= 10 * TILE) {
+        b.blind = 2;
+        const tg = nukeTarget(o); if (tg && orderNuke(o, b.id, tg.x, tg.y)) b.blind = 0;
+      }
+      continue;
+    }
+    if (b.order.t === 'nuke' && nukeStillGood(o, b.order.x, b.order.y)) continue;
+    const tg = nukeTarget(o);
+    if (tg) { orderNuke(o, b.id, tg.x, tg.y); continue; }
+    if (b.order.t === 'nuke') { const af = structs.find(s => s.type === 'airfield' && s.built >= 1) || hq; if (af) cmdMove([b], af.x, af.y, false); }
+    b.aiWait = b.aiWait ?? S.time;
+    const h = homeOf(foe), hx = (h.x + 0.5) * TILE, hy = (h.y + 0.5) * TILE;
+    if (S.time - b.aiWait >= (AI_AIR.blind ?? 60) && !structs.some(s => edist({ x: hx, y: hy }, s) <= (NUKE.radius + (AI_AIR.safe ?? 2)) * TILE)) {
+      if (orderNuke(o, b.id, hx, hy)) b.blind = 1;
     }
   }
   // esercito: difesa, raduno, ondate

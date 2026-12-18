@@ -11,7 +11,7 @@ import { SUN, NIGHT } from './look.js';
 import { hullLivery, turretLivery, STYLE } from './livery.js';
 
 // Distanza della bocca dell'arma dal perno della torretta (unità del disegno, scala 1) e scala della torretta per telaio.
-export const WEAPON_REACH = { MG: 11, HMG: 15.6, CN: 16.5, FL: 13.6, RP: 14.5, CN75: 22.5, RK: 7, AT: 12.6, MO: 11, CN105: 29.5, HW: 27.5, MRL: 10.5 };
+export const WEAPON_REACH = { MG: 11, HMG: 15.6, CN: 16.5, FL: 13.6, RP: 14.5, CN75: 22.5, RK: 7, AT: 12.6, MO: 11, CN105: 29.5, HW: 27.5, MRL: 10.5, AA: 18 };
 export const TURRET_SC = { L: 1, M: 1.1, H: 1.25, X: 1.4 };
 // Quanto si allunga il mezzo dal centro, dietro e davanti (con la canna), per inquadrarlo nelle icone.
 export function vehicleExtent(d) {
@@ -134,6 +134,8 @@ function drawHull(g, d, owner, ll, ph, sh, rank = 0, lite = false) {
 const TUR = {
   MG: ['r', 4, [11, 1.4, 2]], HMG: ['b', 4.4, [15, 2.3, 1]], CN: ['b', 5, [16.5, 2.8, 1]], CN75: ['b', 6.4, [22.5, 3.2, 1]], CN105: ['w', 7, [29.5, 3.4, 1]],
   FL: ['r', 3.8, [13, 2, 1]], RP: ['r', 4, [13, 1.4, 1]], RK: ['l', 5.2, [7, 0, 3]], AT: ['r', 4.2, [12.6, 2.6, 1]], MO: ['r', 5, [10, 5, 1]], HW: ['w', 6.2, [27.5, 2.8, 1]], MRL: ['l', 7, [10.5, 0, 6]],
+  // contraerea: due canne lunghe e sottili su una torretta smussata, con i rompifiamma
+  AA: ['b', 4.6, [18, 1.5, 2]],
 };
 function drawTurret(g, w, owner, sc, ll, shadow, rank = 0, lite = false) {
   const [kind, R, [bl, bw, nb]] = TUR[w] || TUR.CN, col = PAL[owner];
@@ -146,6 +148,7 @@ function drawTurret(g, w, owner, sc, ll, shadow, rank = 0, lite = false) {
     if (bw > 2) { g.fillStyle = 'rgba(0,0,0,0.35)'; for (const f of [0.45, 0.62, 0.79]) g.fillRect(bl * f, oy - bw / 2, 0.6, bw); } // manicotto termico
     g.fillStyle = '#121210'; g.fillRect(bl - 1, oy - bw / 2 - 0.4, 1.4, bw + 0.8);
     if (w === 'CN105' || w === 'HW' || w === 'CN75') { g.fillStyle = '#2a2925'; g.fillRect(bl * 0.55, oy - bw / 2 - 0.6, 2.4, bw + 1.2); g.fillRect(bl - 2.4, oy - bw / 2 - 0.8, 1.2, bw + 1.6); }
+    if (w === 'AA') { g.fillStyle = '#1c1c19'; g.fillRect(bl - 3, oy - bw / 2 - 0.35, 2.6, bw + 0.7); g.fillStyle = 'rgba(255,250,230,0.25)'; g.fillRect(bl - 3, oy - bw / 2 - 0.35, 2.6, 0.35); }
   }
   if (w === 'FL') { for (const y of [-4.7, 1.1]) { g.fillStyle = '#7d6f45'; rr(g, -8.5, y, 7.5, 3.6, 1.8); g.fill(); g.fillStyle = '#4f472c'; g.fillRect(-5.2, y, 1, 3.6); } g.fillStyle = '#ff9a3c'; g.beginPath(); g.arc(bl + 0.6, 0, 0.9, 0, 7); g.fill(); }
   if (w === 'RP') {

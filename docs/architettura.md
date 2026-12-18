@@ -38,6 +38,7 @@ Codice JavaScript puro (moduli ES), senza DOM: gira nel browser e in Node. Si im
 | `sim.js` | movimento, costruzione, produzione, torrette, officine, fine partita, `step(dt)` |
 | `mission.js` | preparazione delle missioni della campagna, obiettivi (`S.objective`), ondate dai bordi, fine missione |
 | `campaign.js` | funzioni pure della campagna: `newCampaign`, `startMission`, `finishMission`, `campaignSummary`, `normalizeCampaign` |
+| `nuke.js` | bomba atomica: volo del bombardiere strategico, sgancio, caduta, esplosione, zona radioattiva, uscita dopo lo sgancio (`nukeTick`) |
 | `ai.js` | IA (per entrambi i lati, `aiTick(owner)`; il giocatore solo in autoplay per le simulazioni). Per il Direttorio Ferreo: pompe, edifici, ricerca, produzione, difesa, ondate; sceglie solo posti raggiungibili e smonta i cantieri bloccati da più di `AI_STALL` secondi |
 
 ### Livelli tecnologici e ricerche
@@ -77,6 +78,9 @@ proiettili in volo, che `loadState` rimette nell'array `proj`.
 | `ping` | `{x, y}` | segnale sulla minimappa |
 | `end` | `{won, reason}` (`objective`, `destroyed`, `time`) | fine partita o missione |
 | `objective` | `{type, progress, target, text, done}` | avanzamento dell'obiettivo di missione (al massimo 2 al secondo) |
+| `nuke` | `{state, owner, x, y, t}` con `state` tra `launch` (anche `id`), `drop` (anche `impact`), `boom` (anche `r`), `fallout_end` | bomba atomica: allarmi, conto alla rovescia, effetto |
+
+Dalla fase aerei: `fx hit` porta `flak` per i colpi di contraerea e `fx boom` porta `air` per i mezzi in volo.
 
 ## Client (`client/`)
 
@@ -113,6 +117,9 @@ proiettili in volo, che `loadState` rimette nell'array `proj`.
 | `anim.js` | animazioni del client: assetto e rinculo dei mezzi, porte delle fabbriche, cantiere con gru, palla di fuoco, macerie degli edifici; rispetta qualità adattiva e «riduci movimento» |
 | `alerts.js` | posizione degli avvisi toccabili, pulsante «Allarme» (ultimi scontri), frecce ai bordi per gli scontri fuori visuale |
 | `quality.js` | qualità degli effetti a quattro livelli (alta, media, bassa, minima) e «auto» adattiva: misura il tempo per fotogramma e regola particelle, animazioni, luce e risoluzione della tela; con più di 120 mezzi «auto» parte da «bassa» e può scendere a «minima», che costa quanto la «bassa» di prima; scelta «Effetti» salvata sul dispositivo |
+| `air.js` | elicotteri visti dall'alto (rotori, ombra a terra secondo la quota, flusso dei rotori, luci di navigazione, rottami che cadono), bombardiere strategico, scoppi di flak |
+| `nuke.js` | esplosione atomica a fasi (lampo, palla di fuoco, onda d'urto che piega e brucia gli alberi, fungo, cenere, cratere, zona radioattiva), luce, suono, scossa e musica abbassata; rispetta qualità e «riduci movimento» |
+| `sgancia.js` | ordine «Sgancia» (pulsante, scheda del bombardiere, tasto B): mira con clic o con mirino e ✓/✕ su telefono, cerchi di 7 e 4 caselle, avviso «Colpirai anche i tuoi» |
 | `main.js` | collega eventi e moduli, ciclo di gioco, aggancio di test `window.__wz` (anche `fxq()` e `setFx()` per la qualità, `gfx()` per come si cuoce il terreno e se la visuale è pronta) |
 
 ## Mappe disegnate
@@ -138,9 +145,34 @@ strade). `homeOf(o)` dà il centro della base di partenza di un lato. `S.night` 
 - **Veterani in campagna** (`VETERANS_MAX`, `VETERANS_RANK`): alla vittoria fino a 3 mezzi dal grado Veterano in su
   passano alla missione dopo (campo `veterans` dello stato della campagna).
 - **Macchina di Villo** (`HERO`, `HERO_W`): mezzo speciale in tutte le missioni della campagna, mai in schermaglia né
-  producibile; livello di forza per missione (`HERO.levels`); arma «Bassi a palla» con un colpo grosso ogni terzo
+  producibile; livello di forza per missione (`HERO.levels`), con punti struttura, danno e valore moltiplicati per `HERO_POWER`
+  (100, scelta del proprietario) in un punto solo, `heroLevel()` in `engine/world.js`; arma «Bassi a palla» con un colpo grosso ogni terzo
   (`fx` con `hero` e `big`). Distrutta, non fa perdere: torna dopo `HERO.respawn` secondi accanto al comando con grado
   ed esperienza (`S.hero`, evento `hero`; grado ed esperienza passano da una missione all'altra nel campo `hero`).
+
+## Aerei e bomba atomica
+
+- **Aerei**: propulsione `PROPS.AIR` «Rotori» (`air: true`, ricerca `prAIR`, livello III). I mezzi hanno `u.air` e
+  `u.bomber`; volano dritti sopra ogni terreno (il percorso è la sola casella d'arrivo), non urtano i mezzi a terra e
+  non hanno strada né fango. Si producono solo all'**aeroporto** (`STRUCTS.airfield`, 3×3); `enqueue` rifiuta i
+  rotori in fabbrica e i mezzi a terra all'aeroporto.
+- **Chi colpisce gli aerei**: `canHit(w, t)` e `weaponOf(e)` in `world.js`. Contro un aereo il danno è moltiplicato
+  per `WEAPONS[].aa` (MG e HMG 0,5; RK, AT e MRL 0,6; assente = non lo colpisce); `ground` moltiplica il danno contro
+  tutto il resto. `WEAPONS.AA` «Contraerea» (livello II, `wAA`, `aa` 1,3, `ground` 0,3, proiettile `flak`);
+  `STRUCTS.aatower` «Torre contraerea» con `TOWER_AA` (`airOnly`).
+- **Bomba atomica** (`NUKE`, ricerca `nuke` «Programma Atomo», livello IV): il bombardiere strategico si mette in coda
+  all'aeroporto con `queueBomber(owner, airfieldId)`; `bomberBlockReason` dà il motivo in italiano se non si può.
+  Uno per lato, attesa di `NUKE.cooldown` secondi dopo ogni sgancio (`S.nukeReady`). `orderNuke(owner, id, x, y)`:
+  vola, sgancia, la bomba cade in 4 s; danno `NUKE.dmg × (1 − d/R)` a tutti e due i lati con raggio 7 caselle; zona
+  radioattiva di 4 caselle per 60 s a 8 punti al secondo, solo sui mezzi. Il bombardiere esce dalla parte più libera
+  (`u.egressAng`), non subisce la propria bomba (`S.nukes[].bomber`), poi rientra e sparisce. `S.nukes` e
+  `S.nukeReady` sono nel salvataggio.
+- **IA**: aerei e atomica solo dove `DIFF[d].air` (Veterano e Comandante) e dopo `AI_AIR.tier3` ricerche di livello III;
+  mai a Recluta né in campagna (`enemy.air`, falso in tutte le missioni). `nukeTarget(o)` sceglie il punto di più
+  valore lontano dai propri edifici. Contraerea a ogni difficoltà quando vede aerei avversari.
+- **Versione di prova**: `WZ_TUTTO_SBLOCCATO=1 npm run build` (o `npm run android`) definisce `__TUTTO_SBLOCCATO__`;
+  al primo avvio il client applica `completeCampaign` (in `engine/campaign.js`) una volta sola (chiave
+  `wz.provaSbloccata`). Senza la variabile la build è quella normale.
 
 ## Campagna
 
@@ -183,6 +215,7 @@ negli asset (file generato, ignorato da git), lancia `./gradlew assembleDebug` e
 
 - `npm test`: test del motore in Node (`engine/test/`).
 - `npm run e2e`: build, poi prova nel browser su computer, telefono verticale e telefono orizzontale
-  (`tests/e2e/smoke.mjs`), con screenshot in `tests/e2e/out/`. `E2E_PROFILE=<nome>` prova un solo profilo.
+  (`tests/e2e/smoke.mjs`, che comprende anche `aerei.mjs` e, per ultima, `prova.mjs`, che prova la versione di
+  prova e poi ricostruisce `dist/`), con screenshot in `tests/e2e/out/`. `E2E_PROFILE=<nome>` prova un solo profilo.
 - `node tests/android/verify-apk.mjs`: dopo `npm run android`, controlla pacchetto, versioni SDK, permessi,
   orientamento, firma e che l'asset dell'APK sia identico a `dist/index.html`.

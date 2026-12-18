@@ -1302,6 +1302,7 @@ export function musicMode(m) {
   if (eng && mOn) eng.setMode(m, ac.currentTime);
 }
 export function musicHit(w) { if (eng && mOn && w > 0) eng.hit(w, ac.currentTime); }
-export function musicDuck(amount) { if (eng && mOn) eng.duck(amount, ac.currentTime); }
+// hold: secondi di musica abbassata prima di risalire (l'atomica la tiene giù a lungo).
+export function musicDuck(amount, hold) { if (eng && mOn) eng.duck(amount, ac.currentTime, hold); }
 export function musicSting(kind) { if (eng && mOn && ac.state === 'running') eng.sting(kind, ac.currentTime + 0.02); }
 export function musicState() { return { on: mOn, volume: mVol, want: cur(), ctx: ac ? ac.state : 'none', timer: !!timer, ...(eng ? eng.state() : {}) }; }

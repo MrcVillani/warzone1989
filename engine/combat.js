@@ -1,6 +1,6 @@
 // Distanze, bersagli, danni, colpi e proiettili.
 import { TILE, P, E, STRUCTS, WEAPONS, RANKS, RANK_XP } from './data.js';
-import { S, idx, proj, emit, ent, armorOf, canSee, markOcc, dmgMul, weatherNow, gainXp, heroLevel } from './world.js';
+import { S, idx, proj, emit, ent, armorOf, canSee, markOcc, dmgMul, weatherNow, gainXp, heroLevel, weaponOf, canHit } from './world.js';
 import { noteKill, heroDown } from './mission.js';
 import { angDiff, turnToward, ftile, gridRef } from './util.js';
 
@@ -14,15 +14,19 @@ export function edist(a, t) {
   return Math.max(0, Math.hypot(a.x - t.x, a.y - t.y) - t.rad);
 }
 // Nemico più vicino entro R pixel; i bersagli armati hanno la precedenza su pompe e genieri.
-export function nearestEnemy(u, R, minR) {
+// w: arma di chi cerca (predefinita quella del mezzo o dell'edificio, weaponOf): gli aerei si considerano solo se
+// l'arma ha `aa`, il resto non con le armi solo contraeree. Le armi da contraerea vera (aa >= 1) preferiscono gli
+// aerei, e chiunque li colpisca preferisce il bombardiere strategico.
+export function nearestEnemy(u, R, minR, w = weaponOf(u)) {
   let best = null, bd = 1e9;
   for (const e of S.ents) {
     if (e.dead || e.owner === u.owner) continue;
     if (Math.abs(e.x - u.x) > R + 100 || Math.abs(e.y - u.y) > R + 100) continue;
+    if (w ? !canHit(w, e) : e.air) continue;
     const d = edist(u, e); if (d > R || (minR && d < minR * TILE)) continue;
     if (!canSee(u.owner, e)) continue;
     const armed = (e.kind === 'unit' && !e.builder) || e.type === 'tower';
-    const score = d * (armed ? 1 : 1.35);
+    const score = d * (armed ? 1 : 1.35) * (e.bomber ? 0.4 : e.air && w && w.aa >= 1 ? 0.5 : 1);
     if (score < bd) { bd = score; best = e; }
   }
   return best;
@@ -31,10 +35,13 @@ export function nearestEnemy(u, R, minR) {
 export function damageAfterArmor(dmg, armor) { return Math.max(dmg * 0.35, dmg - armor); }
 
 // Danno di un colpo dell'arma w (facoltativa) sul bersaglio, con le regole speciali dell'arma:
-// armorK (quanto conta la corazza), vsStruct (moltiplicatore contro gli edifici), antiArmor (+frazione per punto di corazza).
+// armorK (quanto conta la corazza), vsStruct (moltiplicatore contro gli edifici), antiArmor (+frazione per punto di corazza),
+// aa (moltiplicatore contro gli aerei: senza, nessun danno a un aereo) e ground (moltiplicatore contro il resto).
+// Senza arma (per esempio la bomba atomica) il danno vale per tutti, aerei compresi.
 export function hitDamage(t, dmg, w) {
   let a = armorOf(t);
   if (w) {
+    if (t.air) { if (!w.aa) return 0; dmg *= w.aa; } else if (w.ground != null) dmg *= w.ground;
     if (w.armorK != null) a *= w.armorK;
     if (w.vsStruct && t.kind === 'struct') dmg *= w.vsStruct;
     if (w.antiArmor) dmg *= 1 + w.antiArmor * armorOf(t);
@@ -58,7 +65,8 @@ export function damage(t, dmg, owner, w, src) {
 }
 // by: lato che ha distrutto l'entità (per le statistiche); src (facoltativo): id di chi ha dato il colpo di grazia.
 // Se è un mezzo armato ancora vivo dell'altro lato prende RANK_XP.kill di esperienza (torrette, bunker e genieri no).
-export function kill(e, by, src) {
+// quiet: niente avviso per gli edifici distrutti (la bomba atomica ne manda uno solo, di riepilogo).
+export function kill(e, by, src, quiet) {
   if (e.dead) return;
   e.dead = true; idx.delete(e.id);
   if (e.kind === 'struct') {
@@ -66,11 +74,12 @@ export function kill(e, by, src) {
     emit('fx', { k: 'boom', x: e.x, y: e.y, size: 1.4 + e.w * 0.45, owner: e.owner, kind: 'struct' });
     emit('fx', { k: 'scorch', x: e.x, y: e.y, r: e.w * TILE * 0.75 });
     const D = STRUCTS[e.type];
-    if (e.owner === P) emit('toast', { text: `${D.name} ${D.m ? 'distrutto' : 'distrutta'}.`, kind: 'bad' });
-    if (e.owner === E && e.type === 'hq') emit('toast', { text: 'Comando nemico distrutto.', kind: 'warn' });
+    if (e.owner === P && !quiet) emit('toast', { text: `${D.name} ${D.m ? 'distrutto' : 'distrutta'}.`, kind: 'bad' });
+    if (e.owner === E && e.type === 'hq' && !quiet) emit('toast', { text: 'Comando nemico distrutto.', kind: 'warn' });
   } else {
-    emit('fx', { k: 'boom', x: e.x, y: e.y, size: 0.9, owner: e.owner, kind: 'unit' });
-    emit('fx', { k: 'scorch', x: e.x, y: e.y, r: 13 });
+    emit('fx', { k: 'boom', x: e.x, y: e.y, size: e.bomber ? 1.8 : 0.9, owner: e.owner, kind: 'unit', air: !!e.air });
+    if (!e.air) emit('fx', { k: 'scorch', x: e.x, y: e.y, r: 13 });
+    if (e.bomber) emit('toast', e.owner === P ? { text: 'Il nostro bombardiere strategico è stato abbattuto.', kind: 'bad' } : { text: 'Bombardiere strategico nemico abbattuto!', kind: 'warn' });
   }
   if (by != null && by !== e.owner) S.stats.kills[by]++;
   const killer = src ? ent(src) : null;
@@ -83,7 +92,7 @@ export function kill(e, by, src) {
 export function areaDamage(x, y, r, dmg, owner, w, src) {
   const R = r * TILE;
   for (const e of S.ents) {
-    if (e.dead || e.owner === owner) continue;
+    if (e.dead || e.owner === owner || (e.air && w && !w.aa)) continue;
     if (Math.abs(e.x - x) > R + 100 || Math.abs(e.y - y) > R + 100) continue;
     const d = edist({ x, y }, e); if (d > R) continue;
     damage(e, dmg * (1 - 0.5 * d / R), owner, w, src);
@@ -113,7 +122,13 @@ export function fire(x, y, ang, t, w, owner, len, by) {
     return;
   }
   emit('fx', { k: 'flash', x: mx, y: my, s: w.proj === 'tracer' ? 3 : w.proj === 'flame' ? 4 : 6, w: wk, owner });
-  if (w.proj === 'tracer') {
+  if (w.proj === 'flak') {
+    // Contraerea: colpo immediato e scoppio sul bersaglio (fx hit; il client riconosce la contraerea da flash.w).
+    const hx = t.x + (Math.random() - 0.5) * 12, hy = t.y + (Math.random() - 0.5) * 12;
+    emit('fx', { k: 'tracer', x1: mx, y1: my, x2: hx, y2: hy });
+    emit('fx', { k: 'hit', x: hx, y: hy, flak: true });
+    damage(t, dmg, owner, w, src);
+  } else if (w.proj === 'tracer') {
     emit('fx', { k: 'tracer', x1: mx, y1: my, x2: t.x + (Math.random() - 0.5) * 10, y2: t.y + (Math.random() - 0.5) * 10 });
     damage(t, dmg, owner, w, src);
   } else if (w.proj === 'flame') {

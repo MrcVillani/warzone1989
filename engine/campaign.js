@@ -6,7 +6,7 @@
 //   veterans: mezzi dell'ultima vittoria che seguono il giocatore nella prossima missione ([{d, rank, xp}], al più
 //   VETERANS_MAX, sostituiti a ogni vittoria); hero: grado ed esperienza della Macchina di Villo ({rank, xp}).
 //   Gli stati salvati prima di questi due campi valgono veterans [] e hero {rank: 0, xp: 0}.
-import { MISSIONS, TECH_BY, TIERS, DEFAULT_DESIGNS, RANKS, VETERANS_MAX, VETERANS_RANK, missionOf, P } from './data.js';
+import { MISSIONS, TECH, TECH_BY, TIERS, DEFAULT_DESIGNS, RANKS, VETERANS_MAX, VETERANS_RANK, missionOf, P } from './data.js';
 import { newGame, validDesign, rankFor } from './world.js';
 
 export const CAMPAIGN_VERSION = 1;
@@ -96,6 +96,31 @@ export function finishMission(camp, index, S) {
   c.veterans = missionVeterans(S);
   if (S.hero && typeof S.hero === 'object') { const h = rankXp(S.hero.rank, S.hero.xp); if (h.xp >= c.hero.xp) c.hero = h; }
   return c;
+}
+// Progetti forti che completeCampaign aggiunge a quelli della campagna (tutti con parti sbloccate da TECH).
+export const COMPLETE_DESIGNS = [
+  { c: 'M', p: 'HT', w: 'HMG' }, { c: 'H', p: 'T', w: 'CN75' }, { c: 'H', p: 'T', w: 'AT' }, { c: 'M', p: 'V', w: 'RK' },
+  { c: 'X', p: 'TR', w: 'CN105' }, { c: 'X', p: 'TR', w: 'MRL' }, { c: 'H', p: 'T', w: 'HW' }, { c: 'M', p: 'HT', w: 'RP' },
+  { c: 'M', p: 'HT', w: 'AA' }, { c: 'M', p: 'AIR', w: 'RK' }, { c: 'H', p: 'AIR', w: 'AT' },
+];
+// Campagna «già finita» (per le versioni di prova): dallo stato `c` (niente = campagna nuova) restituisce uno stato
+// valido con tutte le missioni vinte e sbloccate, tutte le ricerche di TECH (il livello più alto delle missioni è il IV,
+// quindi tutte), i progetti di `c` più COMPLETE_DESIGNS, la Macchina di Villo almeno Asso, tre veterani al grado
+// Veterano (se `c` ne ha di più forti restano quelli, fino a tre). I migliori tempi di `c` restano; quelli che mancano
+// restano vuoti. Non modifica `c`.
+export function completeCampaign(c) {
+  const out = normalizeCampaign(c);
+  out.unlocked = MISSIONS.length;
+  out.done = MISSIONS.map(m => m.id);
+  const top = Math.max(...MISSIONS.map(m => m.maxTier));
+  for (const t of TECH) if (t.tier <= top) out.tech[t.id] = true;
+  out.designs = uniqDesigns(out.designs.concat(COMPLETE_DESIGNS));
+  const ace = RANKS.length - 1;
+  out.hero = rankXp(Math.max(ace, out.hero.rank), Math.max(RANKS[ace].kills, out.hero.xp));
+  const vet = [{ c: 'H', p: 'T', w: 'CN75' }, { c: 'H', p: 'T', w: 'AT' }, { c: 'M', p: 'HT', w: 'HMG' }]
+    .map(d => ({ d, rank: VETERANS_RANK, xp: RANKS[VETERANS_RANK].kills }));
+  out.veterans = cleanVeterans(out.veterans.concat(vet));
+  return out;
 }
 // Nome del piano (fase C): lo stesso di finishMission.
 export const nextCampaignState = finishMission;

@@ -1,7 +1,7 @@
 // Stato della partita, entità, visibilità ed eventi verso il client.
 // Le variabili esportate con `let` sono binding "vivi": chi le importa legge sempre il valore attuale,
 // ma solo questo modulo le riassegna.
-import { TILE, MW, MH, N, P, E, B0, B1, ROAD, STRUCTS, CHASSIS, PROPS, WEAPONS, DIFF, BUILDER, TECH_BY, TOWER_MG, TOWER_CN, TOWER_CN75, DEFAULT_DESIGNS, MISSIONS, WEATHER, WEATHER_MODES, WEATHER_VAR, SIGHT, RANKS, HERO, HERO_W, isHeroDesign, missionOf } from './data.js';
+import { TILE, MW, MH, N, P, E, B0, B1, ROAD, STRUCTS, CHASSIS, PROPS, WEAPONS, DIFF, BUILDER, TECH_BY, TOWER_MG, TOWER_CN, TOWER_CN75, TOWER_AA, BUNKER_W, NUKE, isBomberDesign, DEFAULT_DESIGNS, MISSIONS, WEATHER, WEATHER_MODES, WEATHER_VAR, SIGHT, RANKS, HERO, HERO_W, HERO_POWER, isHeroDesign, missionOf } from './data.js';
 import { genMap, missionMap } from './map.js';
 import { MAP_BY, drawnMap } from './maps/index.js';
 import { setupMission } from './mission.js';
@@ -39,7 +39,11 @@ export const proj = [];
    rank {id, owner, rank, x, y}: un mezzo è stato promosso (rank = nuovo grado, indice in RANKS).
    hero {state, x, y}: la Macchina di Villo è stata distrutta ('down') o è tornata accanto al comando ('back').
    I colpi della Macchina di Villo portano in più hero: true e, per il colpo grosso, big: true negli fx 'flash' (che
-   ha anche tx, ty: il punto colpito) e 'boom'. */
+   ha anche tx, ty: il punto colpito) e 'boom'.
+   nuke {state, owner, x, y, t}: bomba atomica (owner = lato che la usa, t = S.time dell'evento). state: 'launch' (il
+   bombardiere esce dall'aeroporto: x, y = il bombardiere, in più id), 'drop' (sganciata: x, y = punto d'impatto, in
+   più impact = secondo di gioco dell'esplosione), 'boom' (esplosione: x, y, in più r = raggio in caselle), 'fallout_end'
+   (fine della zona radioattiva). Le esplosioni dei mezzi e degli edifici distrutti restano gli fx 'boom' di sempre. */
 const listeners = new Set();
 export function onEvent(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 export function emit(type, data = {}) { for (const f of listeners) f(type, data); }
@@ -77,10 +81,19 @@ export const roadMul = u => u.builder ? BUILDER.road : (PROPS[u.d.p].road ?? 1);
 export const homeOf = o => bases[o];
 // Arma delle torrette del lato: l'ultima ricerca di torretta completata.
 export function towerWeapon(owner) { const T = S.tech[owner]; return T.twCN75 ? TOWER_CN75 : T.twCN ? TOWER_CN : TOWER_MG; }
+// Arma con cui spara un mezzo o un edificio (null se non spara): torrette, bunker e torri contraeree hanno la loro.
+export function weaponOf(e) {
+  if (!e) return null;
+  if (e.kind === 'unit') return e.d ? WEAPONS[e.d.w] || null : null;
+  return e.type === 'tower' ? towerWeapon(e.owner) : e.type === 'bunker' ? BUNKER_W : e.type === 'aatower' ? TOWER_AA : null;
+}
+// L'arma w può colpire il bersaglio t: gli aerei solo con aa, il resto non con le armi solo contraeree.
+export const canHit = (w, t) => !!w && (t.air ? !!w.aa : !w.airOnly);
 // Statistiche di un progetto. Con owner valgono anche le ricerche di quel lato (corazza, danno, velocità);
 // hps: punti riparati al secondo (solo per il modulo riparazione).
 export function dStats(d, owner) {
   const c = CHASSIS[d.c], p = PROPS[d.p], w = WEAPONS[d.w];
+  if (c.bomber) return { hp: NUKE.hp, armor: c.armor + armorBonus(owner), speed: NUKE.speed * speedMul(owner), cost: NUKE.cost, time: NUKE.time, dps: 0, range: 0, hps: 0 };
   if (c.hero) {
     // Macchina di Villo: statistiche del livello della missione; dps medio, con il colpo grosso ogni bigEvery colpi.
     const L = heroLevel(), k = (w.bigEvery - 1 + w.bigDmg) / w.bigEvery;
@@ -94,11 +107,11 @@ export function dStats(d, owner) {
   };
 }
 // Velocità senza ricerche (pixel al secondo): è quella salvata sul mezzo; i motori si applicano in movimento.
-function baseSpeed(d) { return CHASSIS[d.c].hero ? HERO.speed : 62 * PROPS[d.p].speed * (1.12 - 0.12 * CHASSIS[d.c].wt); }
-export function designName(d) { return CHASSIS[d.c].hero ? HERO.name : `${CHASSIS[d.c].name} ${WEAPONS[d.w].short} ${PROPS[d.p].short}`; }
+function baseSpeed(d) { return CHASSIS[d.c].hero ? HERO.speed : CHASSIS[d.c].bomber ? NUKE.speed : 62 * PROPS[d.p].speed * (1.12 - 0.12 * CHASSIS[d.c].wt); }
+export function designName(d) { return CHASSIS[d.c].hero ? HERO.name : CHASSIS[d.c].bomber ? NUKE.bomber.name : `${CHASSIS[d.c].name} ${WEAPONS[d.w].short} ${PROPS[d.p].short}`; }
 // Campi dei mezzi per i gradi: xp (esperienza, può essere frazionaria), rank (0–3, indice in RANKS); in partita anche
 // fought (S.time dell'ultimo colpo sparato o subito) e, per i mezzi con il modulo riparazione, rep (punti riparati
-// non ancora contati come esperienza).
+// non ancora contati come esperienza). air: il mezzo vola (propulsione con air); bomber: è il bombardiere strategico.
 export function makeUnit(owner, d, x, y) {
   const builder = !d;
   const st = builder ? BUILDER : dStats(d, owner);
@@ -107,7 +120,7 @@ export function makeUnit(owner, d, x, y) {
     kind: 'unit', owner, d: d ? { c: d.c, p: d.p, w: d.w } : null, builder, x, y, ang: a, tang: a,
     hp: st.hp, max: st.hp, speed: builder ? st.speed : baseSpeed(d), water: !builder && PROPS[d.p].water, rad: builder ? 9 : CHASSIS[d.c].rad,
     order: { t: 'idle' }, gx: x, gy: y, cd: 0, tgt: 0, scan: Math.random() * 0.3, path: null, pi: 0, role: null,
-    xp: 0, rank: 0,
+    xp: 0, rank: 0, air: !builder && !!PROPS[d.p].air, bomber: !builder && !!CHASSIS[d.c].bomber,
   });
 }
 export function armorOf(e) {
@@ -121,7 +134,7 @@ const clampRank = r => Math.max(0, Math.min(RANKS.length - 1, Math.floor(Number(
 export function rankFor(xp) { let r = 0; while (r < RANKS.length - 1 && xp >= RANKS[r + 1].kills) r++; return r; }
 // Punti struttura massimi del mezzo al suo grado (quelli del progetto per RANKS[rank].hp).
 export function unitMaxHp(u) {
-  const base = u.builder ? BUILDER.hp : u.hero ? heroLevel().hp : Math.round(CHASSIS[u.d.c].hp * PROPS[u.d.p].hpm);
+  const base = u.builder ? BUILDER.hp : u.hero ? heroLevel().hp : u.bomber ? NUKE.hp : Math.round(CHASSIS[u.d.c].hp * PROPS[u.d.p].hpm);
   return Math.round(base * RANKS[clampRank(u.rank)].hp);
 }
 // Porta il mezzo al grado indicato: i punti massimi seguono il grado e quelli attuali restano in proporzione.
@@ -133,7 +146,7 @@ export function setRank(u, rank) {
 // Esperienza al mezzo (i genieri non ne prendono); se basta per un grado più alto il mezzo è promosso, con l'evento
 // rank. Per la Macchina di Villo grado ed esperienza restano anche in S.hero.
 export function gainXp(u, n) {
-  if (!u || u.dead || u.kind !== 'unit' || u.builder || !(n > 0)) return;
+  if (!u || u.dead || u.kind !== 'unit' || u.builder || u.bomber || !(n > 0)) return;
   u.xp = (u.xp || 0) + n;
   const r = rankFor(u.xp);
   if (r > clampRank(u.rank)) { setRank(u, r); emit('rank', { id: u.id, owner: u.owner, rank: u.rank, x: u.x, y: u.y }); }
@@ -141,8 +154,13 @@ export function gainXp(u, n) {
 }
 
 /* ---------- Macchina di Villo ---------- */
-// Statistiche della Macchina di Villo in questa partita (riga di HERO.levels del livello S.hero.lvl).
-export function heroLevel() { return HERO.levels[Math.max(1, Math.min(HERO.levels.length, (S && S.hero && S.hero.lvl) || 1)) - 1]; }
+// Statistiche della Macchina di Villo in questa partita: riga di HERO.levels del livello S.hero.lvl, con punti
+// struttura, danno e valore per l'IA moltiplicati per HERO_POWER (unico punto in cui si applica il fattore; corazza
+// invariata). Tutto il motore legge le statistiche della Macchina di Villo da qui.
+export function heroLevel() {
+  const L = HERO.levels[Math.max(1, Math.min(HERO.levels.length, (S && S.hero && S.hero.lvl) || 1)) - 1];
+  return { ...L, hp: L.hp * HERO_POWER, dmg: L.dmg * HERO_POWER, worth: L.worth * HERO_POWER };
+}
 // Mette in campo la Macchina di Villo nel punto indicato, con il grado e l'esperienza di S.hero.
 export function makeHero(x, y) {
   const u = makeUnit(P, HERO.design, x, y);
@@ -211,6 +229,8 @@ export function weatherTick() {
 // Meteo: S.weather (condizione del momento: 'clear', 'rain', 'fog'), S.weatherMode (scelta della partita: una delle
 // tre, oppure 'variable'; in missione il meteo di partenza della missione), e con 'variable' S.weatherT (secondo di
 // gioco del prossimo cambio) e S.weatherN (cambi già avvenuti); senza 'variable' valgono null e 0.
+// Bomba atomica: S.nukes (bombe in caduta e zone radioattive, vedi sim.js) e S.nukeReady ([P, E]: secondo di gioco da cui
+// il lato può mettere in coda un altro bombardiere strategico, NUKE.cooldown dopo ogni sgancio).
 // S.hero: in missione {id, down, backAt, rank, xp, lvl} per la Macchina di Villo (id del mezzo, 0 se è distrutta;
 // down: è dal carrozziere; backAt: secondo di gioco del ritorno, null se è in campo; rank e xp aggiornati a ogni
 // promozione; lvl: livello 1–8, il numero della missione); null in schermaglia.
@@ -229,7 +249,7 @@ export function newGame(diff, seed, opts) {
     ai: { wave: 0, waveSize: DIFF[diff].w0, nextAttack: DIFF[diff].first, alert: null, skip: [] },
     stats: { built: [0, 0], lost: [0, 0], kills: [0, 0], made: [0, 0] },
     timers: { fog: 0, ai: 0, end: 0 }, lastWarn: -99,
-    phase: 'play', explored: null,
+    phase: 'play', explored: null, nukes: [], nukeReady: [0, 0],
   };
   if (opts) {
     if (opts.tech) for (const id in opts.tech) if (opts.tech[id] && TECH_BY[id]) S.tech[P][id] = true;
@@ -274,8 +294,8 @@ function skirmishBase(o) {
   place(3, 0, [{ c: 'L', p: 'W', w: 'MG' }, { c: 'L', p: 'W', w: 'MG' }]);
   place(0, 3, [null, null]);
 }
-// Progetto valido per il giocatore: parti conosciute, e non quelle della Macchina di Villo.
-export const validDesign = d => !!d && !!CHASSIS[d.c] && !!PROPS[d.p] && !!WEAPONS[d.w] && !isHeroDesign(d);
+// Progetto valido per il giocatore: parti conosciute, e non quelle della Macchina di Villo né del bombardiere.
+export const validDesign = d => !!d && !!CHASSIS[d.c] && !!PROPS[d.p] && !!WEAPONS[d.w] && !isHeroDesign(d) && !isBomberDesign(d);
 // Configurazione dell'IA di un lato: in schermaglia quella della difficoltà, in missione quella del nemico della
 // missione (S.ecfg); per il giocatore guidato dall'IA i suoi tempi (AI_PLAYER, passati da ai.js).
 export function enemyCfg() { return S.ecfg || DIFF[S.diff]; }
@@ -304,10 +324,20 @@ export function loadState(st) {
   if (S.weatherMode !== 'variable') S.weatherT = null;
   S.weatherN = S.weatherN || 0;
   S.hero = S.hero && typeof S.hero === 'object' ? S.hero : null;
+  // I salvataggi di prima della bomba atomica non hanno bombe né attese.
+  S.nukes = Array.isArray(S.nukes) ? S.nukes : [];
+  S.nukeReady = Array.isArray(S.nukeReady) && S.nukeReady.length === 2 ? S.nukeReady.map(v => Number(v) || 0) : [0, 0];
   setupWorld();
   for (const e of S.ents) {
     idx.set(e.id, e); if (e.kind === 'struct') markOcc(e, e.id);
-    if (e.kind === 'unit') { e.xp = Math.max(0, Number(e.xp) || 0); e.rank = clampRank(e.rank); }
+    if (e.kind === 'unit') {
+      e.xp = Math.max(0, Number(e.xp) || 0); e.rank = clampRank(e.rank);
+      // Salvataggi di prima degli aerei: il campo si ricava dal progetto.
+      e.air = !!(e.d && PROPS[e.d.p] && PROPS[e.d.p].air); e.bomber = !!(e.d && CHASSIS[e.d.c] && CHASSIS[e.d.c].bomber);
+    }
+    // Macchina di Villo: punti massimi ricalcolati dal livello (HERO_POWER compreso) e quelli attuali in proporzione,
+    // così un salvataggio fatto con un altro fattore di potenza si allinea a quello di adesso.
+    if (e.kind === 'unit' && e.hero && !e.dead) setRank(e, e.rank);
   }
   if (Array.isArray(saved)) for (const p of saved) proj.push({ ...p });
   updateFog();

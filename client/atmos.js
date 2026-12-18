@@ -95,16 +95,19 @@ export function grade(g, cv, k = 1) {
 /* ---------- alberi vivi ---------- */
 // Chiome sopra i pezzi di terreno cotti senza chiome: ondeggiano (due onde lente, più il vento) e si piegano lontano
 // dalle esplosioni vicine (palle di fuoco e onde d'urto). still: «riduci movimento» (chiome ferme).
-export function drawTrees(g, vr, t, fx, still) {
+// fronts: onde d'urto delle atomiche { x, y, r, a } (nuke.js): gli alberi vicino al fronte si piegano forte verso
+// l'esterno; quelli abbattuti (tr.dead) non si disegnano più (al loro posto il tronco bruciato, decals.js).
+export function drawTrees(g, vr, t, fx, still, fronts) {
   const ob = mapObjs(); if (!ob) return;
-  const booms = still ? [] : fx.filter(f => f.k === 'fball' || f.k === 'shock');
+  const booms = still ? [] : fx.filter(f => f.k === 'fball' || f.k === 'shock'), fr = still || !fronts ? [] : fronts;
   let made = 0;
   for (const tr of ob.trees) {
-    if (tr.cx < vr.x0 - 20 || tr.cx > vr.x1 + 20 || tr.cy < vr.y0 - 20 || tr.cy > vr.y1 + 20 || !bareAt(tr.cx, tr.cy) || occ[Math.floor(tr.cx / TILE) + Math.floor(tr.cy / TILE) * MW]) continue;
+    if (tr.dead || tr.cx < vr.x0 - 20 || tr.cx > vr.x1 + 20 || tr.cy < vr.y0 - 20 || tr.cy > vr.y1 + 20 || !bareAt(tr.cx, tr.cy) || occ[Math.floor(tr.cx / TILE) + Math.floor(tr.cy / TILE) * MW]) continue;
     let dx = 0, dy = 0;
     if (!still) {
       dx = Math.sin(t * 1.7 + tr.ph) * 0.6 + Math.sin(t * 0.6 + tr.cx * 0.01) * 0.5 + WIND.x * 0.04; dy = Math.cos(t * 1.3 + tr.ph) * 0.3;
       for (const f of booms) { const ex = tr.cx - f.x, ey = tr.cy - f.y, d = Math.hypot(ex, ey); if (d < 110 && d > 1) { const p = (f.life / f.max) * (1 - d / 110) * 7; dx += ex / d * p; dy += ey / d * p; } }
+      for (const f of fr) { const ex = tr.cx - f.x, ey = tr.cy - f.y, d = Math.hypot(ex, ey), k = d - f.r; if (k < 40 && k > -110 && d > 1) { const p = f.a * (k > 0 ? 1 - k / 40 : 1 + k / 110) * 16; dx += ex / d * p; dy += ey / d * p; } }
     }
     // chiome nuove al massimo TREE_NEW per fotogramma (le altre arrivano nei fotogrammi dopo)
     if (!hasCanopy(tr.R, tr.hue, tr.v) && made++ >= TREE_NEW) continue;

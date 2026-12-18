@@ -174,7 +174,14 @@ test('le difficoltà crescono in modo coerente', () => {
 });
 
 test('dStats: costo = telaio + propulsione + arma, per ogni combinazione', () => {
-  assert.equal(Object.keys(CHASSIS).length * Object.keys(PROPS).length * Object.keys(WEAPONS).length, 240);
+  // Telai, propulsioni e armi progettabili (le voci della Macchina di Villo e del bombardiere non sono enumerabili):
+  // 4 telai × 6 propulsioni (con i Rotori) × 13 armi (con la Contraerea) = 312.
+  const NC = Object.keys(CHASSIS).length, NP = Object.keys(PROPS).length, NW = Object.keys(WEAPONS).length;
+  assert.deepEqual([NC, NP, NW], [4, 6, 13]);
+  assert.ok(PROPS.AIR && WEAPONS.AA, 'Rotori e Contraerea tra le parti progettabili');
+  assert.ok(!Object.keys(CHASSIS).includes('BMB') && !Object.keys(WEAPONS).includes('NUKE'), 'il bombardiere non si progetta');
+  const total = NC * NP * NW;
+  assert.equal(total, 312);
   let n = 0;
   for (const c of Object.keys(CHASSIS)) for (const p of Object.keys(PROPS)) for (const w of Object.keys(WEAPONS)) {
     const st = dStats({ c, p, w });
@@ -189,7 +196,7 @@ test('dStats: costo = telaio + propulsione + arma, per ogni combinazione', () =>
     assert.ok(st.speed > 0);
     n++;
   }
-  assert.equal(n, 240);
+  assert.equal(n, total);
 });
 
 test('dStats: i telai più pesanti sono più lenti, la corazza composita aggiunge 2', () => {

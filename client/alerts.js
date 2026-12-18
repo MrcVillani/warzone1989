@@ -17,6 +17,8 @@ let layer = null, stage = null, bar = null;
 let recent = null;                         // ultima posizione nota in questo istante di gioco (ping, edificio pronto o perso)
 let lastToast = null;                      // ultimo avviso con cui associare un «ping» che arriva subito dopo
 let goTo = null;                           // funzione che rende toccabile un avviso (da ui.js)
+let follow = [];                           // bombardieri nemici seguiti dopo l'allarme del decollo: { id, el }
+const tracked = new Set();                 // i loro id (anche per la minimappa)
 
 export function initAlerts(makeGo) {
   goTo = makeGo;
@@ -26,6 +28,7 @@ export function initAlerts(makeGo) {
 export function resetAlerts() {
   alarms = []; cycle = { i: -1, at: 0 }; enemyCheckT = -1; recent = null; lastToast = null;
   for (const a of arrows) a.el.remove(); arrows = [];
+  for (const f of follow) f.el.remove(); follow = []; tracked.clear();
 }
 const now = () => (S ? S.time : 0);
 const inView = (x, y, m = 0) => x > cam.x - m && x < cam.x + view.cw / cam.z + m && y > cam.y - m && y < cam.y + view.ch / cam.z + m;
@@ -91,6 +94,36 @@ export function alertToast(el, d) {
   lastToast = { el, t: S.time };
 }
 
+// Evento «nuke» del motore. Decollo di un bombardiere nemico: da lì in poi lo segue una freccia rossa al bordo (quando
+// è fuori visuale) e un segno sulla minimappa, anche fuori dalla vista, finché non sgancia o cade. Sgancio: è uno
+// scontro (Allarme).
+export function alertNuke(d) {
+  if (!S || !d) return;
+  if (d.state === 'launch') {
+    recent = { x: d.x, y: d.y, t: S.time };
+    if (d.owner !== P && d.id && !tracked.has(d.id)) {
+      tracked.add(d.id);
+      if (!layer) return;
+      const el = document.createElement('button');
+      el.className = 'edgearrow nukearrow'; el.type = 'button';
+      el.setAttribute('aria-label', 'Bombardiere atomico nemico: vai lì'); el.title = 'Bombardiere atomico nemico: tocca per andare lì';
+      el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h12M12 6l6 6-6 6"/></svg>';
+      const f = { id: d.id, el };
+      el.addEventListener('click', () => { const u = ent(f.id); if (u && !u.dead) { centerOn(u.x, u.y); mark(u.x, u.y, '#e0564a'); } });
+      layer.appendChild(el); follow.push(f);
+    }
+  } else if (d.state === 'drop') {
+    recent = { x: d.x, y: d.y, t: S.time };
+    for (const f of follow) { const u = ent(f.id); if (u && u.spent) dropFollow(f); }
+  }
+}
+function dropFollow(f) { f.el.remove(); follow = follow.filter(x => x !== f); }
+// Bombardieri nemici da seguire sulla minimappa (vivi e non ancora sganciato).
+export function trackedBombers() {
+  if (tracked.size) for (const id of tracked) { const u = S && ent(id); if (!u || u.dead || u.spent) tracked.delete(id); }
+  return tracked;
+}
+
 // «Allarme»: porta all'ultimo scontro; toccato di nuovo entro pochi secondi, ai precedenti (e poi da capo).
 export function alarmList() { const t = now(); return alarms.filter(a => t - a.t >= 0 && t - a.t <= ALARM_AGE); }
 export function nextAlarm() {
@@ -106,19 +139,28 @@ export function nextAlarm() {
 // Frecce: sul bordo della mappa nella direzione dello scontro, sopra la barra degli ordini; via dopo 5 s senza eventi
 // o quando lo scontro entra in visuale.
 export function updateArrows() {
-  if (!arrows.length) return;
+  if (!arrows.length && !follow.length) return;
   const t = now(), { cw, ch } = view;
   const barTop = bar && stage ? Math.max(0, stage.getBoundingClientRect().bottom - bar.getBoundingClientRect().top) : 0;
   const m = 28, x0 = m, y0 = m, x1 = cw - m, y1 = ch - Math.max(m, barTop + 26);
+  const place = (el, x, y) => {
+    const cx = cw / 2, cy = (y0 + y1) / 2, tx = (x - cam.x) * cam.z, ty = (y - cam.y) * cam.z;
+    const dx = tx - cx, dy = ty - cy, k = Math.min(dx ? Math.abs(((dx > 0 ? x1 : x0) - cx) / dx) : 1e9, dy ? Math.abs(((dy > 0 ? y1 : y0) - cy) / dy) : 1e9);
+    el.style.transform = `translate(${(cx + dx * k).toFixed(1)}px, ${(cy + dy * k).toFixed(1)}px)`;
+    el.style.setProperty('--rot', `${Math.atan2(dy, dx).toFixed(3)}rad`);
+  };
   for (const a of arrows.slice()) {
     const age = t - a.t;
     if (age > ARROW_LIFE || age < 0 || inView(a.x, a.y, -TILE) || !S) { dropArrow(a); continue; }
-    const cx = cw / 2, cy = (y0 + y1) / 2, tx = (a.x - cam.x) * cam.z, ty = (a.y - cam.y) * cam.z;
-    const dx = tx - cx, dy = ty - cy, k = Math.min(dx ? Math.abs(((dx > 0 ? x1 : x0) - cx) / dx) : 1e9, dy ? Math.abs(((dy > 0 ? y1 : y0) - cy) / dy) : 1e9);
-    const px = cx + dx * k, py = cy + dy * k, ang = Math.atan2(dy, dx);
-    a.el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
-    a.el.style.setProperty('--rot', `${ang.toFixed(3)}rad`);
+    place(a.el, a.x, a.y);
     a.el.style.opacity = age > ARROW_LIFE - 1 ? Math.max(0.15, ARROW_LIFE - age).toFixed(2) : '1';
   }
+  for (const f of follow.slice()) {
+    const u = S && ent(f.id);
+    if (!u || u.dead || u.spent) { dropFollow(f); continue; }
+    const hide = inView(u.x, u.y, -TILE);
+    f.el.hidden = hide;
+    if (!hide) place(f.el, u.x, u.y);
+  }
 }
-export function arrowCount() { return arrows.length; }
+export function arrowCount() { return arrows.length + follow.filter(f => !f.el.hidden).length; }

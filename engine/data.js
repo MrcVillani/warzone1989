@@ -35,12 +35,16 @@ export const CHASSIS = {
   X: { name: 'Mammut', label: 'Superpesante', tier: 4, hp: 800, armor: 6, cost: 220, wt: 4, size: [27, 19], rad: 14, req: 'chX' },
 };
 // road: moltiplicatore di velocità sulla strada (ROAD): le ruote ne guadagnano di più, i cingoli poco.
+// air: il mezzo vola (campo u.air): va in linea retta sopra ogni terreno ed edificio, non si scontra con i mezzi a terra
+// (tra aerei una separazione leggera), niente vantaggio della strada né fango; lo colpiscono solo le armi con `aa`; si
+// produce solo all'aeroporto (STRUCTS.airfield), le fabbriche lo rifiutano.
 export const PROPS = {
   W: { name: 'Ruote', short: 'Ruote', tier: 1, speed: 1.0, hpm: 1.0, cost: 15, water: false, road: 1.35, req: null },
   HT: { name: 'Semicingoli', short: 'Semic.', tier: 2, speed: 0.85, hpm: 1.2, cost: 35, water: false, road: 1.2, req: 'prHT' },
   T: { name: 'Cingoli', short: 'Cingoli', tier: 3, speed: 0.68, hpm: 1.5, cost: 60, water: false, road: 1.1, req: 'prT' },
   V: { name: 'Hovercraft', short: 'Hover', tier: 3, speed: 1.35, hpm: 0.8, cost: 50, water: true, road: 1.1, req: 'prV' },
   TR: { name: 'Cingoli rinforzati', short: 'Cing. rinf.', tier: 4, speed: 0.58, hpm: 1.8, cost: 90, water: false, road: 1.1, req: 'prTR' },
+  AIR: { name: 'Rotori', short: 'Rotori', tier: 3, speed: 1.5, hpm: 0.7, cost: 80, water: false, road: 1, air: true, req: 'prAIR' },
 };
 // family: famiglia dell'arma (mg, cannon, rocket, artillery, fire, support): decide quale ricerca di danno vale.
 // proj: come si vede il colpo: 'tracer' (immediato), 'shell' (proiettile), 'rocket' (salva di `salvo` razzi ad area),
@@ -49,19 +53,24 @@ export const PROPS = {
 // Regole speciali: armorK moltiplica la corazza del bersaglio (la fiamma la conta la metà); vsStruct moltiplica il
 // danno contro gli edifici; antiArmor aggiunge al danno questa frazione per ogni punto di corazza del bersaglio;
 // heal: punti struttura riparati al secondo (con dmg 0), entro `range` caselle.
+// Aerei: aa è il moltiplicatore del danno contro i mezzi che volano (PROPS[].air); senza aa l'arma non li può
+// bersagliare e il suo danno ad area non li tocca. ground (facoltativo): moltiplicatore del danno contro tutto ciò che
+// non vola (mezzi a terra ed edifici), predefinito 1. airOnly (solo torri contraeree): spara soltanto agli aerei.
+// proj 'flak': colpo immediato come 'tracer', con lo scoppio sul bersaglio (lo disegna il client).
 export const WEAPONS = {
-  MG: { name: 'Mitragliatrice binata', short: 'MG', tier: 1, family: 'mg', dmg: 7, rof: 0.22, range: 4.5, splash: 0, proj: 'tracer', cost: 20, req: null },
-  HMG: { name: 'Mitragliatrice pesante', short: 'MG pes.', tier: 2, family: 'mg', dmg: 11, rof: 0.24, range: 5.2, splash: 0, proj: 'tracer', cost: 35, req: 'wHMG' },
+  MG: { name: 'Mitragliatrice binata', short: 'MG', tier: 1, family: 'mg', dmg: 7, rof: 0.22, range: 4.5, splash: 0, proj: 'tracer', aa: 0.5, cost: 20, req: null },
+  HMG: { name: 'Mitragliatrice pesante', short: 'MG pes.', tier: 2, family: 'mg', dmg: 11, rof: 0.24, range: 5.2, splash: 0, proj: 'tracer', aa: 0.5, cost: 35, req: 'wHMG' },
+  AA: { name: 'Contraerea', short: 'Contraerea', tier: 2, family: 'mg', dmg: 14, rof: 0.35, range: 6.5, splash: 0, proj: 'flak', aa: 1.3, ground: 0.3, cost: 50, req: 'wAA' },
   CN: { name: 'Cannone 40 mm', short: 'Cannone', tier: 2, family: 'cannon', dmg: 38, rof: 1.5, range: 5.2, splash: 0, proj: 'shell', speed: 560, cost: 45, req: 'wCN' },
   FL: { name: 'Lanciafiamme', short: 'Fiamma', tier: 2, family: 'fire', dmg: 15, rof: 0.4, range: 2.5, splash: 0.9, proj: 'flame', armorK: 0.5, vsStruct: 1.5, cost: 40, req: 'wFL' },
   RP: { name: 'Modulo riparazione', short: 'Ripara', tier: 2, family: 'support', dmg: 0, heal: 15, rof: 0.3, range: 3, splash: 0, proj: 'repair', cost: 45, req: 'wRP' },
   CN75: { name: 'Cannone 75 mm', short: 'Cann. 75', tier: 3, family: 'cannon', dmg: 70, rof: 2.0, range: 6, splash: 0, proj: 'shell', speed: 600, cost: 75, req: 'wCN75' },
-  RK: { name: 'Razziera', short: 'Razzi', tier: 3, family: 'rocket', dmg: 30, rof: 2.2, range: 6.5, splash: 0.9, proj: 'rocket', salvo: 2, speed: 330, cost: 65, req: 'wRK' },
-  AT: { name: 'Missile anticarro filoguidato', short: 'Anticarro', tier: 3, family: 'rocket', dmg: 130, rof: 4.5, range: 7.5, splash: 0, proj: 'missile', speed: 260, antiArmor: 0.1, cost: 85, req: 'wAT' },
+  RK: { name: 'Razziera', short: 'Razzi', tier: 3, family: 'rocket', dmg: 30, rof: 2.2, range: 6.5, splash: 0.9, proj: 'rocket', salvo: 2, speed: 330, aa: 0.6, cost: 65, req: 'wRK' },
+  AT: { name: 'Missile anticarro filoguidato', short: 'Anticarro', tier: 3, family: 'rocket', dmg: 130, rof: 4.5, range: 7.5, splash: 0, proj: 'missile', speed: 260, antiArmor: 0.1, aa: 0.6, cost: 85, req: 'wAT' },
   MO: { name: 'Mortaio 81 mm', short: 'Mortaio', tier: 3, family: 'artillery', dmg: 48, rof: 3.2, range: 9, minRange: 2.5, splash: 1.3, proj: 'mortar', cost: 80, req: 'wMO' },
   CN105: { name: 'Cannone 105 mm a canna lunga', short: 'Cann. 105', tier: 4, family: 'cannon', dmg: 120, rof: 2.6, range: 7, splash: 0, proj: 'shell', speed: 680, cost: 110, req: 'wCN105' },
   HW: { name: 'Obice 120 mm', short: 'Obice', tier: 4, family: 'artillery', dmg: 115, rof: 6, range: 13, minRange: 3.5, splash: 2, proj: 'mortar', cost: 120, req: 'wHW' },
-  MRL: { name: 'Lanciarazzi multiplo pesante', short: 'Lanciarazzi', tier: 4, family: 'rocket', dmg: 150, rof: 5, range: 9, splash: 1.1, proj: 'rocket', salvo: 6, speed: 300, cost: 120, req: 'wMRL' },
+  MRL: { name: 'Lanciarazzi multiplo pesante', short: 'Lanciarazzi', tier: 4, family: 'rocket', dmg: 150, rof: 5, range: 9, splash: 1.1, proj: 'rocket', salvo: 6, speed: 300, aa: 0.6, cost: 120, req: 'wMRL' },
 };
 // key: chiave dell'arma, così chi riceve l'oggetto (colpi, eventi) sa quale arma è; le torrette la ereditano.
 for (const [k, w] of Object.entries(WEAPONS)) w.key = k;
@@ -70,6 +79,8 @@ export const TOWER_MG = Object.assign({}, WEAPONS.MG, { range: 5.5, dmg: 8 });
 export const TOWER_CN = Object.assign({}, WEAPONS.CN, { range: 6.2, dmg: 42 });
 export const TOWER_CN75 = Object.assign({}, WEAPONS.CN75, { range: 6.6, dmg: 74 });
 export const BUNKER_W = Object.assign({}, WEAPONS.CN75, { range: 7, dmg: 78, rof: 1.8 });
+// Torre contraerea: la contraerea con più gittata, solo contro gli aerei.
+export const TOWER_AA = Object.assign({}, WEAPONS.AA, { range: 8, dmg: 24, rof: 0.3, airOnly: true });
 
 // m: true = nome maschile (serve ai messaggi "pronto/pronta", "distrutto/distrutta").
 export const STRUCTS = {
@@ -80,8 +91,10 @@ export const STRUCTS = {
   tower: { name: 'Torretta', tier: 1, w: 1, h: 1, hp: 650, cost: 110, time: 14, sight: 8, armor: 5, desc: 'Difesa fissa. Gittata 5,5 caselle.' },
   depot: { name: 'Officina', tier: 1, w: 2, h: 2, hp: 700, cost: 140, time: 18, sight: 5, armor: 3, req: 'stRP', desc: 'Ripara i mezzi entro 3,5 caselle.' },
   bunker: { name: 'Bunker pesante', m: true, tier: 3, w: 2, h: 2, hp: 1800, cost: 320, time: 40, sight: 8, armor: 8, req: 'stBK', desc: 'Difesa corazzata con cannone 75 mm. Gittata 7 caselle.' },
+  aatower: { name: 'Torre contraerea', tier: 2, w: 1, h: 1, hp: 600, cost: 140, time: 16, sight: 9, armor: 4, req: 'wAA', desc: 'Spara solo agli aerei. Gittata 8 caselle.' },
+  airfield: { name: 'Aeroporto', m: true, tier: 3, w: 3, h: 3, hp: 1300, cost: 300, time: 40, sight: 8, armor: 4, req: 'prAIR', desc: 'Produce i mezzi con i rotori e, dopo il Programma Atomo, il bombardiere strategico.' },
 };
-export const BUILD_ORDER = ['pump', 'factory', 'lab', 'tower', 'depot', 'bunker'];
+export const BUILD_ORDER = ['pump', 'factory', 'lab', 'tower', 'depot', 'bunker', 'aatower', 'airfield'];
 // I genieri vanno su ruote (prop): sulla strada hanno il moltiplicatore delle ruote (road) e con la pioggia il loro fango.
 export const BUILDER = { hp: 240, speed: 66, cost: 60, time: 12, armor: 1, road: 1.35, prop: 'W' };
 export const PUMP_RATE = 1.6;
@@ -96,9 +109,9 @@ export const PUMP_RATE = 1.6;
    Con la vista ridotta (sight < 1) anche il Direttorio spara solo a ciò che un suo mezzo o edificio vede (di solito
    vede tutto, vedi canSee in world.js). Le gittate non cambiano mai. */
 export const WEATHER = {
-  clear: { name: 'Sereno', sight: 1, offroad: { W: 1, HT: 1, T: 1, V: 1, TR: 1 }, fire: 1, burn: 1, toast: 'Torna il sereno.' },
-  rain: { name: 'Pioggia', sight: 1, offroad: { W: 0.8, HT: 0.9, T: 1, V: 1, TR: 1 }, fire: 0.75, burn: 0.5, toast: 'Comincia a piovere.' },
-  fog: { name: 'Nebbia', sight: 0.7, offroad: { W: 1, HT: 1, T: 1, V: 1, TR: 1 }, fire: 1, burn: 1, toast: 'Cala la nebbia.' },
+  clear: { name: 'Sereno', sight: 1, offroad: { W: 1, HT: 1, T: 1, V: 1, TR: 1, AIR: 1 }, fire: 1, burn: 1, toast: 'Torna il sereno.' },
+  rain: { name: 'Pioggia', sight: 1, offroad: { W: 0.8, HT: 0.9, T: 1, V: 1, TR: 1, AIR: 1 }, fire: 0.75, burn: 0.5, toast: 'Comincia a piovere.' },
+  fog: { name: 'Nebbia', sight: 0.7, offroad: { W: 1, HT: 1, T: 1, V: 1, TR: 1, AIR: 1 }, fire: 1, burn: 1, toast: 'Cala la nebbia.' },
 };
 // Scelte del meteo per il menu della schermaglia (opts.weather di newGame, poi S.weatherMode): le tre condizioni
 // fisse e «Variabile», che parte dal sereno e cambia ogni WEATHER_VAR.min–max secondi di gioco.
@@ -133,7 +146,8 @@ export const VETERANS_MAX = 3, VETERANS_RANK = 2;
    Mezzo speciale del giocatore, presente in ogni missione accanto al comando; non si produce e non c'è in
    schermaglia. È un mezzo come gli altri (kind 'unit') con hero: 'villo' e progetto HERO.design: va su ruote (PROPS.W:
    vantaggio delle strade, fango della pioggia), sale di grado, l'IA in autoplay lo usa come mezzo d'attacco.
-   levels: una riga per missione (livello 1–8 = numero della missione): hp punti struttura, armor corazza (più le
+   levels: una riga per missione (livello 1–8 = numero della missione), da moltiplicare per HERO_POWER (hp, dmg,
+   worth; vedi sotto): hp punti struttura, armor corazza (più le
    ricerche di corazza, come per tutti i mezzi), dmg danno di un colpo normale, worth valore in gasolio per i conti
    dell'IA (circa cinque dei migliori mezzi di quel livello tecnologico). speed in pixel al secondo (senza ricerche).
    respawn: se viene distrutta, torna accanto al comando dopo questi secondi di gioco (se il comando esiste ancora).
@@ -141,6 +155,11 @@ export const VETERANS_MAX = 3, VETERANS_RANK = 2;
    caselle; pieno al centro, metà sul bordo); ogni bigEvery colpi è un «colpo grosso»: danno × bigDmg e area bigSplash.
    Il telaio e l'arma stanno anche in CHASSIS.VILLO e WEAPONS.VILLO come voci non enumerabili: chi cerca per chiave
    (CHASSIS[u.d.c], WEAPONS[u.d.w]) li trova, mentre gli elenchi (menu «Progetta», IA, ricerche) non li vedono. */
+// Moltiplicatore di potenza della Macchina di Villo (scelta del proprietario: cento volte più potente). Vale per punti
+// struttura (hp), danno (dmg, anche del colpo grosso) e valore per l'IA (worth) di ogni riga di HERO.levels, che restano
+// i numeri di riferimento: il fattore si applica in un punto solo, heroLevel() in world.js. Corazza, area dei colpi,
+// gittata, velocità e cadenza non cambiano.
+export const HERO_POWER = 100;
 export const HERO_W = {
   key: 'VILLO', hero: true, name: 'Bassi a palla', short: 'Bassi', tier: 1, family: 'hero', dmg: 28, rof: 1.5, range: 6,
   splash: 1.5, proj: 'bass', bigEvery: 3, bigDmg: 1.8, bigSplash: 2.4, cost: 0, req: null,
@@ -167,6 +186,34 @@ Object.defineProperty(WEAPONS, 'VILLO', { enumerable: false, value: HERO_W });
 // Il progetto è quello della Macchina di Villo (o usa una sua parte): non si produce e non si salva tra i progetti.
 export const isHeroDesign = d => !!d && !!((CHASSIS[d.c] && CHASSIS[d.c].hero) || (WEAPONS[d.w] && WEAPONS[d.w].hero));
 
+/* ---------- bomba atomica ----------
+   Ricerca 'nuke' (Programma Atomo, livello IV). Il bombardiere strategico è un mezzo (kind 'unit') con bomber: true e
+   air: true, progetto NUKE.design (telaio CHASSIS.BMB e «arma» WEAPONS.NUKE, voci non enumerabili come quelle della
+   Macchina di Villo: non si progettano). Si mette in coda solo all'aeroporto con queueBomber (orders.js); costa
+   cost di gasolio e time secondi; al più max bombardieri per lato tra quelli in campo e quelli in coda; dopo ogni
+   sgancio il lato aspetta cooldown secondi prima di poterne mettere in coda un altro (S.nukeReady).
+   hp, armor, speed (pixel al secondo, senza ricerche): il bombardiere. Con orderNuke vola in linea retta sul punto e
+   sgancia; la bomba cade per fall secondi, poi esplode: danno dmg al centro che cala in modo lineare fino a 0 a
+   radius caselle (distanza dal bordo per gli edifici), per tutti e due i lati, edifici e aerei compresi. Resta una zona
+   radioattiva di fallout.r caselle per fallout.time secondi: fallout.dps punti al secondo ai mezzi che ci stanno dentro.
+   Dopo lo sgancio il bombardiere tira dritto per fall secondi e poi rientra all'aeroporto, dove atterra e sparisce. */
+export const NUKE = {
+  name: 'Bomba atomica', cost: 1500, time: 120, hp: 900, armor: 2, speed: 65, radius: 7, dmg: 6000, fall: 4,
+  cooldown: 180, max: 1, fallout: { r: 4, dps: 8, time: 60 },
+  bomber: { name: 'Bombardiere strategico', label: 'Bombardiere', size: [34, 30], rad: 15 },
+  design: { c: 'BMB', p: 'AIR', w: 'NUKE' },
+};
+Object.defineProperty(CHASSIS, 'BMB', {
+  enumerable: false,
+  value: { bomber: true, name: NUKE.bomber.name, label: NUKE.bomber.label, tier: 4, hp: NUKE.hp, armor: NUKE.armor, cost: 0, wt: 3, size: NUKE.bomber.size, rad: NUKE.bomber.rad, req: 'nuke' },
+});
+Object.defineProperty(WEAPONS, 'NUKE', {
+  enumerable: false,
+  value: { key: 'NUKE', bomb: true, name: NUKE.name, short: 'Atomica', tier: 4, family: 'bomb', dmg: 0, rof: 1, range: 0, splash: 0, proj: 'none', cost: 0, req: 'nuke' },
+});
+// Il progetto è quello del bombardiere strategico (o usa una sua parte): si produce solo con queueBomber.
+export const isBomberDesign = d => !!d && !!((CHASSIS[d.c] && CHASSIS[d.c].bomber) || (WEAPONS[d.w] && WEAPONS[d.w].bomb));
+
 // Ricerche. tier: livello; per avviarne una di livello N+1 servono almeno TIER_GATE ricerche completate di livello N
 // (oltre ai requisiti specifici in req). Effetti (eff): armor (+corazza ai mezzi), dmg = [famiglia, +frazione],
 // speed (+frazione di velocità), pump (+frazione di gasolio dalle pompe), tower (arma delle torrette).
@@ -189,11 +236,13 @@ export const TECH = [
   { id: 'arm', tier: 2, name: 'Corazza composita I', cost: 130, time: 40, req: ['chM'], eff: { armor: 2 }, desc: '+2 corazza a tutti i mezzi, anche quelli già in campo.' },
   { id: 'dMG2', tier: 2, name: 'Mitragliatrici II', cost: 100, time: 30, req: ['dMG1'], eff: { dmg: ['mg', 0.2] }, desc: 'Mitragliatrici: altro +20% di danno.' },
   { id: 'dCN1', tier: 2, name: 'Granate perforanti', cost: 100, time: 30, req: ['wCN'], eff: { dmg: ['cannon', 0.2] }, desc: 'Cannoni: +20% di danno.' },
+  { id: 'wAA', tier: 2, name: 'Contraerea', cost: 90, time: 28, req: [], desc: 'Arma contro gli aerei (danno ×1,3 sugli aerei, ×0,3 a terra) e torre contraerea.' },
   { id: 'dFL1', tier: 2, name: 'Miscela incendiaria', cost: 100, time: 30, req: ['wFL'], eff: { dmg: ['fire', 0.2] }, desc: 'Lanciafiamme: +20% di danno.' },
   // Livello III
   { id: 'chH', tier: 3, name: 'Telaio pesante Bisonte', cost: 150, time: 45, req: ['chM'], desc: '500 punti struttura, corazza 4.' },
   { id: 'prT', tier: 3, name: 'Cingoli', cost: 110, time: 35, req: ['prHT'], desc: 'Scafo +50%, velocità 68%.' },
   { id: 'prV', tier: 3, name: 'Hovercraft', cost: 110, time: 35, req: ['prHT'], desc: 'Veloce, attraversa l’acqua, scafo −20%.' },
+  { id: 'prAIR', tier: 3, name: 'Rotori', cost: 160, time: 45, req: ['prHT'], desc: 'Mezzi che volano sopra ogni terreno: velocità +50%, scafo −30%. Sblocca l’aeroporto.' },
   { id: 'wCN75', tier: 3, name: 'Cannone 75 mm', cost: 140, time: 40, req: ['wCN'], desc: 'Danno 70, gittata 6.' },
   { id: 'wRK', tier: 3, name: 'Razziera', cost: 120, time: 40, req: [], desc: 'Salve di due razzi, gittata 6,5, danno ad area.' },
   { id: 'wAT', tier: 3, name: 'Missile anticarro filoguidato', cost: 150, time: 45, req: [], desc: 'Gittata 7,5, colpo singolo potente: +10% di danno per ogni punto di corazza del bersaglio.' },
@@ -221,13 +270,15 @@ export const TECH = [
   { id: 'dRK3', tier: 4, name: 'Razzi e missili III', cost: 240, time: 60, req: ['dRK2'], eff: { dmg: ['rocket', 0.2] }, desc: 'Razzi e missili: altro +20% di danno.' },
   { id: 'dAR2', tier: 4, name: 'Artiglieria II', cost: 200, time: 50, req: ['dAR1'], eff: { dmg: ['artillery', 0.2] }, desc: 'Artiglieria: altro +20% di danno.' },
   { id: 'dAR3', tier: 4, name: 'Artiglieria III', cost: 240, time: 60, req: ['dAR2'], eff: { dmg: ['artillery', 0.2] }, desc: 'Artiglieria: altro +20% di danno.' },
+  { id: 'nuke', tier: 4, name: 'Programma Atomo', cost: 600, time: 150, req: ['prAIR'], desc: 'Il bombardiere strategico con la bomba atomica, dall’aeroporto.' },
 ];
 export const TECH_BY = Object.fromEntries(TECH.map(t => [t.id, t]));
 
+// air: l'IA usa aerei e bomba atomica (dal livello IV in poi, vedi ai.js); a «Recluta» no.
 export const DIFF = {
-  facile: { label: 'Recluta', inc: 0.8, first: 330, gap: 130, w0: 3, wmax: 10, rs: 1.3 },
-  normale: { label: 'Veterano', inc: 1.0, first: 240, gap: 105, w0: 4, wmax: 14, rs: 1.0 },
-  difficile: { label: 'Comandante', inc: 1.3, first: 170, gap: 85, w0: 5, wmax: 20, rs: 0.8 },
+  facile: { label: 'Recluta', inc: 0.8, first: 330, gap: 130, w0: 3, wmax: 10, rs: 1.3, air: false },
+  normale: { label: 'Veterano', inc: 1.0, first: 240, gap: 105, w0: 4, wmax: 14, rs: 1.0, air: true },
+  difficile: { label: 'Comandante', inc: 1.3, first: 170, gap: 85, w0: 5, wmax: 20, rs: 0.8, air: true },
 };
 // Quota della scala delle difficoltà che vale in missione, per difficoltà (in schermaglia vale DIFF per intero):
 // rendita (inc), tempi di ricerca (rs) e ondate (waves: prima ondata, intervallo, dimensione iniziale e massima).
@@ -268,7 +319,17 @@ export const AI_TECH_P = (() => {
 // first: primo attacco (s), in missione e in schermaglia; factories: fabbriche massime; hover: quota di hovercraft
 // nella produzione quando servono, cioè quando la strada via terra verso il comando nemico è più lunga di hoverGain
 // volte quella sull'acqua.
-export const AI_PLAYER = { label: 'IA del giocatore', first: 600, gap: 95, w0: 6, wmax: 22, wstep: 2, edge: 1.2, defW: 0.5, hover: 0.7, hoverGain: 1.6, factories: 3 };
+// air: usa aerei e bomba atomica come il nemico (dal livello IV in poi, entro il livello massimo della missione).
+export const AI_PLAYER = { label: 'IA del giocatore', first: 600, gap: 95, w0: 6, wmax: 22, wstep: 2, edge: 1.2, defW: 0.5, hover: 0.7, hoverGain: 1.6, factories: 3, air: true };
+// Aerei e atomica nell'IA (solo se la configurazione del lato ha air, il livello IV è aperto e almeno tier3 ricerche di
+// livello III sono completate, così l'IA non lascia a metà l'esercito di livello III): share quota massima di
+// aerei normali nell'esercito; aaTowers torri contraeree al massimo quando si vedono aerei o un aeroporto nemici (a ogni
+// difficoltà, anche senza air: 3 con un aeroporto nemico visto, 1 ogni 2 aerei, tutte con il bombardiere; il giocatore
+// guidato dall'IA, che non vede la base nemica, 2 appena usa gli aerei);
+// nukeMin valore minimo (gasolio) dei bersagli entro il raggio per sganciare; safe caselle di margine oltre il raggio
+// tra il punto d'impatto e gli edifici propri; saveArmy mezzi minimi per mettere da parte il gasolio del bombardiere;
+// blind secondi di attesa senza bersagli conosciuti prima di mandare il bombardiere sulla base di partenza avversaria.
+export const AI_AIR = { tier3: 8, share: 0.2, aaTowers: 4, nukeMin: 900, safe: 2, saveArmy: 6, blind: 60 };
 
 /* ---------- campagna «Operazione Valle Grigia» ----------
    Ottobre 1989, Valle del Serra: la Brigata Aurora (giocatore) contro il Direttorio Ferreo (IA).
@@ -291,7 +352,8 @@ export const AI_PLAYER = { label: 'IA del giocatore', first: 600, gap: 95, w0: 6
      soltanto e non piazzano edifici nuovi), ondate ('base' dalla sua base, 'edge' da fuori mappa,
      'none'), prima ondata (first, s), intervallo (gap, s), dimensione iniziale (w0), massima (wmax) e crescita per
      ondata (wstep), fabbriche massime che costruisce (factories, predefinito 2), quota dei difensori che resta in
-     base quando parte un'ondata (keep, da 0 a 1, predefinito 0); bases: per ogni base comando (hq), fabbriche, laboratori, torrette, bunker, pompe, genieri e mezzi
+     base quando parte un'ondata (keep, da 0 a 1, predefinito 0), usa aerei e bomba atomica (air, predefinito false:
+     nessuna missione della campagna lo attiva); bases: per ogni base comando (hq), fabbriche, laboratori, torrette, bunker, pompe, genieri e mezzi
      iniziali (x, y facoltativi: centro della base, altrimenti B1).
      I tempi e le dimensioni delle ondate (e la rendita e i tempi di ricerca) sono per «Veterano»: le altre difficoltà
      li scalano secondo DIFF, per la quota in MISSION_DIFF (vedi enemyConfig in mission.js).
