@@ -74,11 +74,11 @@ export async function runCampaignChecks({ browser, url, check, profiles }) {
     // 1. Menu principale: Campagna e Schermaglia, campagna nuova.
     const menu = await page.evaluate(() => ({
       kinds: [...document.querySelectorAll('#overlay .mode .mk')].map(e => e.textContent.trim()),
-      camp: document.getElementById('ovCamp')?.textContent.trim(), skirm: document.getElementById('ovStart')?.textContent.trim(),
+      camp: document.getElementById('ovCamp')?.textContent.trim(), skirm: document.getElementById('ovStart')?.textContent.trim(), poly: document.getElementById('ovPoly')?.textContent.trim(),
       missions: !!document.getElementById('ovMissions'), ov: window.__wz.ui.overlay,
     }));
-    check(menu.ov === 'start' && menu.kinds.join(',') === 'Campagna,Schermaglia' && menu.camp === 'Inizia la campagna' && menu.skirm === 'Inizia la schermaglia' && !menu.missions,
-      `${name}: il menu principale offre Campagna («${menu.camp}») e Schermaglia («${menu.skirm}»), senza «Missioni» a campagna nuova`);
+    check(menu.ov === 'start' && menu.kinds.join(',') === 'Campagna,Schermaglia,Poligono di prova' && menu.camp === 'Inizia la campagna' && menu.skirm === 'Inizia la schermaglia' && menu.poly === 'Apri il poligono' && !menu.missions,
+      `${name}: il menu principale offre Campagna («${menu.camp}»), Schermaglia («${menu.skirm}») e Poligono di prova («${menu.poly}»), senza «Missioni» a campagna nuova (riquadri: ${menu.kinds.join(', ')})`);
     await noScroll('menu');
     await page.screenshot({ path: path.join(outDir, `${name}-campagna-menu.png`) });
 

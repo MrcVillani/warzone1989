@@ -15,6 +15,8 @@ export const TAB_ICONS = {
   res: svg('0 0 24 24', '<path d="M5 13a7 7 0 0 0 9.9 0L5 3.1a7 7 0 0 0 0 9.9Z"/><path d="M9.9 8.1 13 5M10 17l-2 4h8l-2-4"/><path d="M16 3.5a4.5 4.5 0 0 1 4.5 4.5M16 .8a7.2 7.2 0 0 1 7.2 7.2" opacity=".7"/>'),
   // squadra da disegno e matita sopra la sagoma di un mezzo
   des: svg('0 0 24 24', '<path d="M3 21V5l16 16Z"/><path d="M7 17v-3.5l3.5 3.5Z"/><path d="m14 3 7 7-2 2-7-7Z" class="fill" opacity=".35"/><path d="m14 3 7 7-2 2-7-7Z"/>'),
+  // bersaglio del poligono: sagoma a busto dentro un mirino
+  foe: svg('0 0 24 24', '<circle cx="12" cy="12" r="9"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/><circle cx="12" cy="9.6" r="2.3"/><path d="M7.6 17.2c.6-2.6 2.3-4 4.4-4s3.8 1.4 4.4 4"/>'),
   // tre linee del menu, con il segno della pausa a sinistra
   menu: svg('0 0 24 24', '<path d="M9 6h12M9 12h12M9 18h12"/><path d="M3.5 9.5v5M6 9.5v5"/>'),
 };

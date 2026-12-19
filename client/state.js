@@ -17,6 +17,10 @@ export const ui = {
   drawer: null, ghost: null, miniBig: false,
   // Ordine «Sgancia» (sgancia.js): nuke = id del bombardiere in mira (0 = no); aim = punto scelto sul telefono.
   nuke: 0, aim: null,
+  // Poligono di prova (poligono.js): foe = nemici scelti nel pannello «Nemici» (mode 'unit' o 'struct', progetto d,
+  // edificio struct, quantità n, grado rank); spawn = modo di piazzamento acceso; spot = mirino sul telefono;
+  // meas = pannello delle misure aperto; poly = pannello degli interruttori aperto (computer).
+  foe: { mode: 'unit', d: { c: 'M', p: 'HT', w: 'CN' }, struct: 'tower', n: 5, rank: 0 }, spawn: false, spot: null, meas: null, poly: false,
 };
 export const cam = { x: 0, y: 0, z: 1 };
 export const view = { dpr: 1, cw: 800, ch: 600 };

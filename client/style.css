@@ -46,6 +46,10 @@
   --nuke-bg: rgba(70, 14, 10, 0.92);
   --nuke-wash: rgba(255, 74, 58, 0.16);
   --fallout: #c4ef62;
+  /* fase B: poligono di prova (nemici a comando, misure) */
+  --foe: #ff7a66;
+  --foe-wash: rgba(224, 86, 74, 0.14);
+  --panel-glass: rgba(17, 20, 18, 0.9);
   --f-display: 'Stardos Stencil', Impact, 'Arial Black', sans-serif;
   --f-body: 'IBM Plex Sans Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
   --f-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
@@ -187,7 +191,7 @@ button { font: inherit; color: inherit; }
 .edgearrow.nukearrow[hidden] { display: none; }
 .edgearrow svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transform: rotate(var(--rot, 0rad)); }
 #toasts {
-  position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+  position: absolute; z-index: 2; top: 8px; left: 50%; transform: translateX(-50%);
   display: flex; flex-direction: column; gap: 6px; align-items: center;
   pointer-events: none; width: min(420px, calc(100% - 16px));
 }
@@ -275,7 +279,7 @@ button { font: inherit; color: inherit; }
 #touchbar .btn.hero.down { color: var(--dim); border-style: dashed; }
 #touchbar .btn.hero.down span { font-family: var(--f-mono); font-variant-numeric: tabular-nums; color: var(--warn); }
 
-.tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--rule); }
+.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-bottom: 1px solid var(--rule); }
 .tabs button {
   background: none; border: 0; border-bottom: 2px solid transparent; padding: 9px 2px 7px; cursor: pointer;
   font-size: 12px; letter-spacing: 0.04em; color: var(--dim);
@@ -666,7 +670,7 @@ button { font: inherit; color: inherit; }
 .dbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 10px 16px; touch-action: pan-y; }
 #drawer #sel, #drawer #tabbody, #drawer .dmenu { display: none; }
 #drawer[data-pane="sel"] #sel { display: block; }
-#drawer[data-pane="build"] #tabbody, #drawer[data-pane="prod"] #tabbody, #drawer[data-pane="res"] #tabbody, #drawer[data-pane="des"] #tabbody { display: flex; }
+#drawer[data-pane="build"] #tabbody, #drawer[data-pane="prod"] #tabbody, #drawer[data-pane="res"] #tabbody, #drawer[data-pane="des"] #tabbody, #drawer[data-pane="foe"] #tabbody, #drawer[data-pane="poly"] #tabbody { display: flex; }
 #drawer[data-pane="menu"] .dmenu { display: grid; }
 .lb #sel { padding: 0; border: 0; min-height: 0; contain: none; overflow: visible; }
 .lb #sel .selhead .nm { font-size: 17px; }
@@ -829,3 +833,100 @@ button { font: inherit; color: inherit; }
   .tile:active:not(:disabled), .lb #tabs > button:active, .pbok:active, .pbx:active { transform: none; }
   .lb #tabs .alarm.hot { animation: none; }
 }
+
+/* ==========================================================================
+   Poligono di prova (classe «sbx» su <html>, messa da poligono.js): scheda «Nemici», interruttori, misure.
+   ========================================================================== */
+html:not(.sbx) .sbx-only { display: none !important; }
+html.sbx .no-sbx { display: none !important; }
+/* niente costi né tempi: tutto è pronto subito e gratis */
+.sbx #tabbody .cost, .sbx #tabbody .tm { display: none; }
+.sbx #roRes, .sbx .dres b { font-size: 19px; line-height: 0.8; }
+/* cinque schede sul computer: etichette brevi */
+.sbx:not(.lb) .tabs button { font-size: 11.5px; letter-spacing: 0.01em; }
+.sbx:not(.lb) .tabs .tl[data-s] { font-size: 0; }
+.sbx:not(.lb) .tabs .tl[data-s]::after { content: attr(data-s); font-size: 11.5px; }
+
+/* menu: riga del poligono sotto le due modalità */
+.mode.poly { flex-direction: row; align-items: center; gap: 14px; border-top-color: var(--foe); }
+.mode.poly .ptext { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.mode.poly .mt { color: var(--paper); font-size: 20px; }
+.mode.poly .mact { margin: 0; flex: none; }
+.mode.poly .btn { border-color: var(--foe); padding: 9px 14px; font-size: 14px; }
+@media (max-width: 560px) { .mode.poly { flex-direction: column; align-items: stretch; } }
+
+/* pannello «Nemici» */
+.seg2, .seg3 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.seg3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.seg8 { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
+.seg2 .chip, .seg3 .chip, .seg8 .chip { text-align: center; padding: 6px 2px; }
+.chip.on { background: var(--amber-wash); }
+.chip .rk { margin-right: 4px; }
+.fchips { gap: 4px; }
+.fchips .chip { padding: 5px 8px; }
+.fprev { display: flex; gap: 10px; align-items: center; background: var(--well); border: 1px solid var(--rule); border-left: 3px solid var(--foe); padding: 6px 8px; border-radius: 2px; }
+.fprev .art { flex: none; display: grid; place-items: center; width: 72px; height: 46px; border-radius: 4px; background: var(--field); }
+.fprev .vc { width: 72px; height: 45px; }
+.fprev .pinfo { min-width: 0; }
+.fprev .pn { font-family: var(--f-display); font-size: 16px; line-height: 1.15; color: var(--foe); }
+.fprev .pc { font-family: var(--f-mono); font-size: 11px; line-height: 1.35; color: var(--dim); margin-top: 2px; }
+.frow { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+.frow > div { display: flex; flex-direction: column; gap: 6px; }
+/* «Scegli il punto» resta in vista in fondo al pannello mentre si scorre */
+.fgo { position: sticky; bottom: -10px; z-index: 1; display: flex; flex-direction: column; gap: 3px; margin: 0 -10px; padding: 8px 10px 10px; background: linear-gradient(to bottom, transparent, var(--hull) 10px); }
+.lb .fgo { bottom: -16px; background: linear-gradient(to bottom, transparent, var(--drawer-bg) 10px); padding-bottom: 16px; }
+.fgo .primary { width: 100%; }
+.fgo .primary.on { background: var(--foe); border-color: var(--foe); }
+.fgo .fwhat { font-family: var(--f-mono); font-size: 11px; color: var(--dim); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fclr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.fclr .btn { border-color: var(--brick); color: var(--brick-hi); }
+.fclr .btn:hover { background: var(--brick-wash); }
+.lb .fclr .btn, .lb .seg2 .chip, .lb .seg3 .chip, .lb .seg8 .chip, .lb .fchips .chip { min-height: 44px; border-radius: 6px; font-size: 13px; }
+
+/* interruttori del poligono */
+.poly { display: flex; flex-direction: column; gap: 8px; }
+.prow { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: center; gap: 8px; }
+.prow .lbl { font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+.prow.lv.off .chip:not(.on) { opacity: 0.55; }
+.lb .prow { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+
+/* pulsanti e pannellini sopra la mappa (in alto a destra) */
+#sbx { position: absolute; top: 6px; right: 6px; z-index: 1; width: min(380px, calc(100% - 12px)); max-height: calc(100% - 70px); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+#sbx[hidden] { display: none; }
+.sbxbar { display: flex; gap: 4px; pointer-events: auto; }
+.sbxbar .btn { background: var(--glass-hi); border-color: var(--glass-rule); font-size: 12px; padding: 5px 10px; }
+.sbxbar .btn.on { background: var(--foe-wash); border-color: var(--foe); color: var(--paper); }
+.sbxbox { width: 100%; box-sizing: border-box; min-height: 0; flex: 0 1 auto; overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; background: var(--panel-glass); border: 1px solid var(--glass-rule); border-top: 2px solid var(--foe); border-radius: 4px; padding: 8px 10px 10px; box-shadow: 0 4px 14px var(--shade); }
+.sbxbox[hidden] { display: none; }
+.sbxh { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.sbxh b { flex: 1 1 auto; font-family: var(--f-display); font-weight: 400; font-size: 16px; letter-spacing: 0.04em; color: var(--amber-hi); }
+.btn.sm { padding: 3px 8px; font-size: 12px; }
+.dx.sm { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; background: var(--hull-2); border: 1px solid var(--rule); border-radius: 50%; color: var(--paper); font-size: 16px; line-height: 1; cursor: pointer; }
+/* misure: una riga per progetto, i numeri allineati */
+.mrow { display: grid; grid-template-columns: 34px minmax(0, 1fr) repeat(5, 44px); align-items: center; gap: 2px 4px; font-family: var(--f-mono); font-size: 11.5px; font-variant-numeric: tabular-nums; padding: 2px 0; border-bottom: 1px dotted var(--rule); }
+.mrow > span:not(.mi):not(.mn) { text-align: right; white-space: nowrap; }
+.mrow.mh { grid-template-columns: minmax(0, 1fr) repeat(5, 44px); font-family: var(--f-body); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); border-bottom: 1px solid var(--rule); }
+.mrow .mn { font-family: var(--f-body); font-size: 11.5px; line-height: 1.12; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.mrow.e .mn { color: var(--brick-hi); }
+.mrow .mi { display: grid; place-items: center; width: 34px; height: 22px; border-radius: 3px; background: var(--field); overflow: hidden; }
+.mrow .mi .vc { width: 34px; height: 21px; }
+.mrow .mi .sart { height: 18px; width: auto; max-width: 32px; }
+.mrow .mi.txt { font-weight: 600; color: var(--paper); }
+.mside { margin: 6px 0 1px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--amber-hi); }
+.mside.e { color: var(--brick-hi); }
+.mbody .hint { margin: 2px 0; }
+
+/* telefono: i pulsanti accanto alla barra delle schede; con il cassetto aperto di lato non servono */
+.lb #sbx { top: calc(6px + var(--st)); max-height: calc(100% - 140px); }
+.lb.dopen:not(.lbv) #sbx { visibility: hidden; }
+.lb:not(.lbv) .fgo .fwhat { display: none; }
+.lb:not(.lbv) .fgo .primary.wide { min-height: 46px; }
+.lb.lbv.dopen #sbx { max-height: calc(100% - var(--dh) - 120px); }
+.lb .sbxbar .btn { min-height: 40px; min-width: 56px; padding: 4px 8px; border-radius: 6px; font-size: 12.5px; }
+.lb .dx.sm { width: 40px; height: 40px; }
+.lb .btn.sm { min-height: 40px; }
+.lb .mrow { grid-template-columns: 30px minmax(0, 1fr) repeat(5, 40px); font-size: 11px; }
+.lb .mrow.mh { grid-template-columns: minmax(0, 1fr) repeat(5, 40px); }
+/* conferma dei nemici sul telefono: bordo rosso del poligono */
+#placebar.spawn .pbinfo { border-left-color: var(--foe); }
+#placebar.spawn .pbm { color: var(--foe); }

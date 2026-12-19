@@ -16,6 +16,7 @@ import { runLayoutBChecks, lbLayout } from './layoutb.mjs';
 import { runGraphicsChecks } from './grafica.mjs';
 import { runWeatherChecks } from './meteo.mjs';
 import { runAirChecks } from './aerei.mjs';
+import { runPolyChecks } from './poligono.mjs';
 import { runTrialChecks } from './prova.mjs';
 
 // Playwright si carica con require: così vale anche l'installazione globale del sistema.
@@ -136,6 +137,10 @@ await runWeatherChecks({ browser, url, check, todo, profiles: profiles.filter(([
 // rovescia, effetto con e senza «riduci movimento», salvataggio con la zona radioattiva, allarme del bombardiere nemico
 // (tests/e2e/aerei.mjs).
 await runAirChecks({ browser, url, check, todo, profiles: profiles.filter(([n]) => !only || n === only) });
+// Poligono di prova (piano 11, fase B): apertura dal menu, «∞» e niente costi, produzione e costruzione istantanee,
+// scheda Nemici con piazzamento a clic ripetuti o mirino ✓/✕, comportamenti, «Togli», interruttori, misure, ricarica
+// di un poligono salvato, uscita con conferma e schermaglia pulita (tests/e2e/poligono.mjs).
+await runPolyChecks({ browser, url, check, todo, profiles: profiles.filter(([n]) => !only || n === only) });
 // Versione di prova WZ_TUTTO_SBLOCCATO=1 (tests/e2e/prova.mjs): ricostruisce dist/ e alla fine lo rimette normale,
 // quindi va per ultima.
 await runTrialChecks({ browser, check, profiles: profiles.filter(([n]) => n !== 'telefono-orizzontale' && (!only || n === only)) });
