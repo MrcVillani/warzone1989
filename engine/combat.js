@@ -2,6 +2,7 @@
 import { TILE, P, E, STRUCTS, WEAPONS, RANKS, RANK_XP } from './data.js';
 import { S, idx, proj, emit, ent, armorOf, canSee, markOcc, dmgMul, weatherNow, gainXp, heroLevel, weaponOf, canHit } from './world.js';
 import { noteKill, heroDown } from './mission.js';
+import { sbHit, sbKill, sbGod } from './sandbox.js';
 import { angDiff, turnToward, ftile, gridRef } from './util.js';
 
 // Distanza dal bordo del bersaglio: rettangolo per gli edifici, cerchio per i mezzi.
@@ -49,10 +50,13 @@ export function hitDamage(t, dmg, w) {
   return damageAfterArmor(dmg, a);
 }
 // src (facoltativo): id del mezzo o dell'edificio che ha sparato; se il colpo distrugge il bersaglio, l'esperienza
-// va a lui (vedi kill).
+// va a lui (vedi kill). Nel poligono di prova il colpo entra nelle misure e, con «Base invincibile», gli edifici del
+// giocatore non perdono punti.
 export function damage(t, dmg, owner, w, src) {
   if (!t || t.dead) return;
-  t.hp -= hitDamage(t, dmg, w);
+  const h = hitDamage(t, dmg, w);
+  if (S.sandbox) { sbHit(t, h, owner, src); if (!sbGod(t)) t.hp -= h; }
+  else t.hp -= h;
   if (t.kind === 'unit') t.fought = S.time;
   if (t.owner === P && S.time - S.lastWarn > 12) {
     S.lastWarn = S.time;
@@ -66,8 +70,10 @@ export function damage(t, dmg, owner, w, src) {
 // by: lato che ha distrutto l'entità (per le statistiche); src (facoltativo): id di chi ha dato il colpo di grazia.
 // Se è un mezzo armato ancora vivo dell'altro lato prende RANK_XP.kill di esperienza (torrette, bunker e genieri no).
 // quiet: niente avviso per gli edifici distrutti (la bomba atomica ne manda uno solo, di riepilogo).
-export function kill(e, by, src, quiet) {
+// sk (facoltativo, solo per le misure del poligono): chiave di chi ha distrutto l'entità quando non c'è src (la bomba).
+export function kill(e, by, src, quiet, sk) {
   if (e.dead) return;
+  if (S.sandbox) sbKill(e, by, src, sk);
   e.dead = true; idx.delete(e.id);
   if (e.kind === 'struct') {
     markOcc(e, 0);

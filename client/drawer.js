@@ -6,20 +6,22 @@ import { layout, onLayout } from './layout.js';
 import { TAB_ICONS, ICON } from './icons.js';
 import { renderPanel, toast, esc } from './ui.js';
 import { aimText, nukeAlive, confirmNuke, cancelNuke } from './sgancia.js';
+import { spotText, spawnAt, cancelSpawn } from './poligono.js';
 import { selUnits, onSelect } from './selection.js';
 import { screenToWorld, clampCam } from './render.js';
 import { LONG_MS, TAP_MOVE, buzz, tryPlace } from './input.js';
 import { uiSfx } from './audio.js';
 
 const $ = id => document.getElementById(id);
-const TABS = ['build', 'prod', 'res', 'des'];
-const TITLES = { build: 'Costruisci', prod: 'Produci', res: 'Ricerca', des: 'Progetta', sel: 'Selezione', menu: 'Menu' };
+// foe e poly: pannello «Nemici» e interruttori del poligono (solo nel poligono di prova)
+const TABS = ['build', 'prod', 'res', 'des', 'foe', 'poly'];
+const TITLES = { build: 'Costruisci', prod: 'Produci', res: 'Ricerca', des: 'Progetta', foe: 'Nemici', poly: 'Poligono', sel: 'Selezione', menu: 'Menu' };
 // Scheda della disposizione B mostrata nel cassetto (o, se il cassetto ha altro, l'ultima scheda scelta).
 export const paneTab = () => (layout.b && TABS.includes(ui.drawer) ? ui.drawer : ui.tab);
 
 /* ---------- cassetto ---------- */
 export function openDrawer(pane) {
-  if (TABS.includes(pane)) ui.tab = pane;
+  if (TABS.includes(pane) && pane !== 'poly') ui.tab = pane;
   if (!layout.b) return;
   if (ui.placing) cancelPlacing();
   ui.drawer = pane; ui.key = '';
@@ -166,8 +168,8 @@ export function syncGhost() {
 // Perché qui non si può costruire: la decisione resta del motore (canPlace); qui si legge il terreno per spiegarla.
 function placeWhy(type, tx, ty) {
   const D = STRUCTS[type];
-  if (!selUnits().some(u => u.builder)) return 'nessun geniere selezionato';
-  if (S.res[P] < D.cost) return `servono ${D.cost} di gasolio`;
+  if (!S.sandbox && !selUnits().some(u => u.builder)) return 'nessun geniere selezionato';
+  if (!S.sandbox && S.res[P] < D.cost) return `servono ${D.cost} di gasolio`;
   if (canPlace(P, type, tx, ty)) return '';
   if (type === 'pump') return 'la pompa va su un giacimento libero ed esplorato';
   let edge = false, dark = false, busy = false, rough = false, dep = false;
@@ -188,10 +190,23 @@ export function updatePlacebar() {
   if (am !== amShown) { amShown = am; const b = $('btnAmove'); if (b) { b.classList.toggle('on', am); b.setAttribute('aria-pressed', am ? 'true' : 'false'); } }
   if (ui.nuke) nukeAlive();
   const nk = layout.b && !!S && !!ui.nuke && !!ui.aim && !ui.overlay;
-  const on = nk || (layout.b && !!S && !!ui.placing && !!ui.ghost && !ui.overlay);
+  const sp = layout.b && !!S && !!ui.spawn && !!ui.spot && !ui.overlay;
+  const on = nk || sp || (layout.b && !!S && !!ui.placing && !!ui.ghost && !ui.overlay);
   if (on !== pbShown) { pbShown = on; bar.hidden = !on; document.documentElement.classList.toggle('placing', on); pbKey = ''; }
   if (!on) return;
-  bar.classList.toggle('nuke', nk);
+  bar.classList.toggle('nuke', nk); bar.classList.toggle('spawn', sp);
+  if (sp) {
+    // poligono: il mirino dei nemici si conferma come un edificio; ✓ li fa comparire e il mirino resta, ✕ chiude
+    const t = spotText(), key = `spawn|${t.title}|${t.meta}`;
+    if (key === pbKey) return;
+    pbKey = key;
+    $('pbInfo').innerHTML = `<b>${esc(t.title)}</b><span class="pbm">${esc(t.meta)}</span><span class="pbw">Sposta il mirino, poi ✓ · ✕ per finire</span>`;
+    bar.classList.remove('bad');
+    $('btnPlaceOk').setAttribute('aria-disabled', 'false');
+    $('btnPlaceOk').setAttribute('aria-label', 'Conferma: falli comparire qui'); $('btnPlaceOk').title = 'Falli comparire qui';
+    $('btnPlaceNo').setAttribute('aria-label', 'Finisci di piazzare i nemici');
+    return;
+  }
   if (nk) {
     // «Sgancia»: il mirino si conferma come un edificio; con tuoi edifici nel raggio l'avviso, ma si può sganciare
     const a = aimText(), key = `nuke|${a.why}`;
@@ -210,11 +225,12 @@ export function updatePlacebar() {
   const why = placeWhy(ui.placing, tx, ty), key = `${ui.placing}|${why}`;
   if (key === pbKey) return;
   pbKey = key;
-  $('pbInfo').innerHTML = `<b>${D.name}</b><span class="pbm">${D.w}×${D.h} · ${D.cost}</span><span class="pbw">${why ? 'Qui non si può: ' + why : 'Trascina l’edificio, poi ✓'}</span>`;
+  $('pbInfo').innerHTML = `<b>${D.name}</b><span class="pbm">${D.w}×${D.h}${S.sandbox ? '' : ` · ${D.cost}`}</span><span class="pbw">${why ? 'Qui non si può: ' + why : 'Trascina l’edificio, poi ✓'}</span>`;
   bar.classList.toggle('bad', !!why);
   $('btnPlaceOk').setAttribute('aria-disabled', why ? 'true' : 'false');
 }
 function confirmPlace() {
+  if (ui.spawn && ui.spot) { if (spawnAt(ui.spot.x, ui.spot.y)) buzz(20); updatePlacebar(); return; }
   if (ui.nuke && ui.aim) { if (confirmNuke(ui.aim.x, ui.aim.y)) buzz(30); updatePlacebar(); return; }
   if (!ui.placing || !ui.ghost) return;
   const type = ui.placing, [tx, ty] = tileOf(type, ui.ghost), why = placeWhy(type, tx, ty);
@@ -280,7 +296,7 @@ export function initDrawer() {
   $('drawClose').addEventListener('click', closeDrawer);
   $('btnPlaceOk').innerHTML = ICON.ok; $('btnPlaceNo').innerHTML = ICON.no;
   $('btnPlaceOk').addEventListener('click', confirmPlace);
-  $('btnPlaceNo').addEventListener('click', () => { if (ui.nuke) cancelNuke(); else cancelPlacing(); updatePlacebar(); });
+  $('btnPlaceNo').addEventListener('click', () => { if (ui.spawn) cancelSpawn(); else if (ui.nuke) cancelNuke(); else cancelPlacing(); updatePlacebar(); });
   initSwipe($('drawer'));
   initLongPress($('drawBody'));
   initSelBox(); initMini();

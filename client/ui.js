@@ -21,12 +21,21 @@ import { rankName, nickOf } from './veterans.js';
 import { heroUnit } from './hero.js';
 import { NUKE_ICON } from './icons.js';
 import { toggleNuke, readyBombers } from './sgancia.js';
+import { htmlFoe, htmlPoly, foeKey, polyKey, sandboxAct, paintVeh, cancelSpawn } from './poligono.js';
 
 const $ = id => document.getElementById(id);
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const fmtN = n => Math.floor(n).toLocaleString('it-IT');
 export const dec = n => String(n).replace('.', ',');
+// Poligono di prova (S.sandbox): crediti illimitati, costi e tempi zero, tutto sbloccato. Le regole sono del motore;
+// qui solo come si mostrano: niente costi né tempi, niente «da ricercare», niente pulsanti spenti per il gasolio.
+export const free = () => !!(S && S.sandbox);
+export const afford = c => free() || S.res[P] >= c;
+export const unlocked = req => !req || free() || !!S.tech[P][req];
+// Pezzi di testo con il costo e il tempo (vuoti o «subito» nel poligono).
+export const gas = c => (free() ? '' : `, ${c} di gasolio`);
+export const secs = t => (free() ? 'subito' : `${t} secondi`);
 export const fmtTime = s => { s = Math.floor(s); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 
 export function toast(text, kind) {
@@ -56,6 +65,7 @@ export function startGame(diff, seed) {
 export function resetClient() {
   ui.sel = []; ui.groups = {}; ui.placing = null; ui.amove = false; ui.producer = 0; ui.tab = 'build';
   ui.draft = { c: 'L', p: 'W', w: 'MG' }; ui.key = ''; ui.resFold = {}; ui.drawer = null; ui.ghost = null;
+  ui.nuke = 0; ui.aim = null; cancelSpawn(); ui.poly = false;
   syncDrawer(); updatePlacebar();
   fxs.parts = []; fxs.fx = []; fxs.pings = []; fxs.boxSel = null;
   resetAlerts(); stopInertia();
@@ -91,15 +101,17 @@ export function prodLabel(s) {
 // I progetti con i rotori (PROPS[].air) si producono solo all'aeroporto; gli altri solo in fabbrica.
 export const flies = d => !!(d && PROPS[d.p] && PROPS[d.p].air);
 export const madeAt = (s, d) => (s.type === 'airfield') === flies(d);
-export function partReady(kind, key) { const r = (kind === 'c' ? CHASSIS : kind === 'p' ? PROPS : WEAPONS)[key].req; return !r || S.tech[P][r]; }
+export function partReady(kind, key) { return unlocked((kind === 'c' ? CHASSIS : kind === 'p' ? PROPS : WEAPONS)[key].req); }
 // Il pannello si ricostruisce solo quando cambia questa chiave; le barre di avanzamento si aggiornano a parte.
 function panelKey() {
   const r = Math.floor(S.res[P]), tab = paneTab();
-  const k = [tab, layout.b ? `B${layout.v ? 'v' : ''}:${ui.drawer}` : '', ui.placing, ui.sel.join(','), selEnts().map(e => `${e.id}:${e.built}:${e.kind === 'unit' ? e.order.t + (e.d && WEAPONS[e.d.w].heal && e.tgt ? 1 : 0) + ':' + (e.rank || 0) + ':' + Math.floor(e.xp || 0) : ''}`).join(','), Object.keys(S.tech[P]).length];
+  const k = [tab, free(), layout.b ? `B${layout.v ? 'v' : ''}:${ui.drawer}` : '', ui.placing, ui.sel.join(','), selEnts().map(e => `${e.id}:${e.built}:${e.kind === 'unit' ? e.order.t + (e.d && WEAPONS[e.d.w].heal && e.tgt ? 1 : 0) + ':' + (e.rank || 0) + ':' + Math.floor(e.xp || 0) : ''}`).join(','), Object.keys(S.tech[P]).length];
   if (tab === 'build') k.push(selUnits().some(u => u.builder), layout.b ? freeBuilders().length : '', Object.keys(S.tech[P]).join(','), BUILD_ORDER.map(t => r >= STRUCTS[t].cost).join(''));
   if (tab === 'prod') { const ps = producers(); k.push(ui.producer, ps.map(p => `${p.id}:${p.built >= 1}:${p.queue.length}`).join(','), JSON.stringify(S.designs), S.designs.map(d => r >= dStats(d, P).cost).join(''), r >= BUILDER.cost, bomberBlockReason(P, ent(ui.producer)) || ''); }
   if (tab === 'res') k.push(JSON.stringify(ui.resFold), Object.keys(S.tech[P]).join(','), S.ents.filter(e => e.owner === P && e.type === 'lab' && !e.dead).map(l => `${l.id}:${l.built >= 1}:${l.rs ? l.rs.id : ''}`).join(','), TECH.map(t => r >= t.cost).join(''));
   if (tab === 'des') k.push(JSON.stringify(ui.draft), JSON.stringify(S.designs), Object.keys(S.tech[P]).join(','));
+  if (tab === 'foe') k.push(foeKey());
+  if (tab === 'poly') k.push(polyKey());
   return k.join('|');
 }
 function htmlSel() {
@@ -144,11 +156,12 @@ function htmlSel() {
   return `<div class="selhead"><span class="nm">${es.length} selezionati</span><span class="tag p">${FACTION[P]}</span></div><div class="hpbar"><i data-hp="all"></i></div><ul class="comp">${[...groups.values()].map(gr => `<li><span>${rankSvg(gr.rk, gr.o)}${esc(gr.nm)}</span><b>× ${gr.n}</b></li>`).join('')}</ul>${tip}`;
 }
 function htmlBuild() {
-  const has = selUnits().some(u => u.builder);
-  let h = has ? '' : `<p class="hint">Seleziona un geniere per costruire. <button class="link" data-act="selb">Seleziona tutti i genieri</button></p>`;
+  // nel poligono gli edifici nascono finiti dove li metti: il geniere non serve
+  const has = free() || selUnits().some(u => u.builder);
+  let h = free() ? '<p class="hint">Nel poligono gli edifici nascono finiti dove li metti, senza geniere.</p>' : has ? '' : `<p class="hint">Seleziona un geniere per costruire. <button class="link" data-act="selb">Seleziona tutti i genieri</button></p>`;
   h += '<div class="list">';
   for (const t of BUILD_ORDER) {
-    const D = STRUCTS[t], locked = D.req && !S.tech[P][D.req], can = has && !locked && S.res[P] >= D.cost;
+    const D = STRUCTS[t], locked = !unlocked(D.req), can = has && !locked && afford(D.cost);
     let ds = D.desc;
     if (locked) { const R = TECH_BY[D.req]; ds = R.tier > tierCap(P) ? `Non disponibile in questa missione (livello max ${TIERS[tierCap(P) - 1]}).` : `Richiede la ricerca ${R.name} (livello ${TIERS[R.tier - 1]}).`; }
     else if (t === 'tower') { const W = towerWeapon(P); ds = `Difesa fissa con ${W.name.toLowerCase()}. Gittata ${dec(W.range)} caselle.`; }
@@ -176,24 +189,24 @@ function htmlProd() {
     S.designs.forEach((d, i) => {
       if (!flies(d)) return;
       const st = dStats(d, P);
-      h += `<button class="item" data-act="prod" data-i="${i}" ${S.res[P] >= st.cost && cur.queue.length < 5 ? '' : 'disabled'}><span class="fp">${d.c}</span><span class="nm">${esc(designName(d))}</span><span class="cost">${st.cost}</span><span class="ds">${st.hp} PS · corazza ${st.armor} · ${st.time} s</span></button>`;
+      h += `<button class="item" data-act="prod" data-i="${i}" ${afford(st.cost) && cur.queue.length < 5 ? '' : 'disabled'}><span class="fp">${d.c}</span><span class="nm">${esc(designName(d))}</span><span class="cost">${st.cost}</span><span class="ds">${st.hp} PS · corazza ${st.armor}${free() ? '' : ` · ${st.time} s`}</span></button>`;
     });
     if (!S.designs.some(flies)) h += '<p class="hint small">Nessun progetto con i rotori: crealo nella scheda Progetta.</p>';
     const why = bomberBlockReason(P, cur);
-    h += `<button class="item bomb" data-act="bomb" ${why ? 'disabled' : ''}><span class="fp">${NUKE_ICON}</span><span class="nm">${esc(NUKE.bomber.name)}</span><span class="cost">${NUKE.cost}</span><span class="ds">${esc(why || `Porta la bomba atomica: raggio ${NUKE.radius} caselle. Uno alla volta. ${NUKE.time} s.`)}</span></button>`;
+    h += `<button class="item bomb" data-act="bomb" ${why ? 'disabled' : ''}><span class="fp">${NUKE_ICON}</span><span class="nm">${esc(NUKE.bomber.name)}</span><span class="cost">${NUKE.cost}</span><span class="ds">${esc(why || `Porta la bomba atomica: raggio ${NUKE.radius} caselle.${free() ? ' Pronto subito.' : ` Uno alla volta. ${NUKE.time} s.`}`)}</span></button>`;
   } else if (cur.type === 'hq') {
-    h += `<button class="item" data-act="prodb" ${S.res[P] >= BUILDER.cost && cur.queue.length < 5 ? '' : 'disabled'}><span class="fp">G</span><span class="nm">Geniere</span><span class="cost">${BUILDER.cost}</span><span class="ds">Costruisce, ripara e mette in funzione le pompe. ${BUILDER.time} s.</span></button>`;
+    h += `<button class="item" data-act="prodb" ${afford(BUILDER.cost) && cur.queue.length < 5 ? '' : 'disabled'}><span class="fp">G</span><span class="nm">Geniere</span><span class="cost">${BUILDER.cost}</span><span class="ds">Costruisce, ripara e mette in funzione le pompe.${free() ? '' : ` ${BUILDER.time} s.`}</span></button>`;
   } else {
     S.designs.forEach((d, i) => {
       if (flies(d)) return;
       const st = dStats(d, P);
-      h += `<button class="item" data-act="prod" data-i="${i}" ${S.res[P] >= st.cost && cur.queue.length < 5 ? '' : 'disabled'}><span class="fp">${d.c}</span><span class="nm">${esc(designName(d))}</span><span class="cost">${st.cost}</span><span class="ds">${st.hp} PS · corazza ${st.armor} · ${st.time} s</span></button>`;
+      h += `<button class="item" data-act="prod" data-i="${i}" ${afford(st.cost) && cur.queue.length < 5 ? '' : 'disabled'}><span class="fp">${d.c}</span><span class="nm">${esc(designName(d))}</span><span class="cost">${st.cost}</span><span class="ds">${st.hp} PS · corazza ${st.armor}${free() ? '' : ` · ${st.time} s`}</span></button>`;
     });
   }
   h += `</div><div class="sec">Coda ${cur.queue.length}/5</div><div class="queue">`;
   if (!cur.queue.length) h += '<p class="hint small">Coda vuota.</p>';
   cur.queue.forEach((q, i) => {
-    h += `<div class="qrow"><span>${esc(q.d ? designName(q.d) : 'Geniere')}</span><button class="x" data-act="cancel" data-id="${cur.id}" data-i="${i}" aria-label="Annulla e rimborsa">×</button><div class="prog"><i data-q="${cur.id}:${i}"></i></div></div>`;
+    h += `<div class="qrow"><span>${esc(q.d ? designName(q.d) : 'Geniere')}</span><button class="x" data-act="cancel" data-id="${cur.id}" data-i="${i}" aria-label="${free() ? 'Annulla' : 'Annulla e rimborsa'}">×</button><div class="prog"><i data-q="${cur.id}:${i}"></i></div></div>`;
   });
   h += '</div>';
   if (cur.type === 'factory') h += `<p class="hint small">I mezzi nascono dai progetti. Crea varianti nella scheda Progetta.${S.designs.some(flies) ? ' Quelli con i rotori si producono all’aeroporto.' : ''}</p>`;
@@ -210,8 +223,9 @@ export function tierOpen(t) {
 }
 function htmlRes() {
   const labs = S.ents.filter(e => !e.dead && e.owner === P && e.type === 'lab');
-  const ready = labs.filter(l => l.built >= 1), free = ready.filter(l => !l.rs);
-  let h = labs.length ? `<p class="hint">${ready.length} laboratori operativi, ${free.length} liberi. Ogni laboratorio porta avanti una ricerca alla volta.</p>` : '<p class="hint">Costruisci un laboratorio per avviare le ricerche.</p>';
+  if (free()) return `<p class="hint">Nel poligono tutte le ricerche sono già fatte: telai, propulsioni, armi ed edifici sono tutti disponibili.</p>`;
+  const ready = labs.filter(l => l.built >= 1), idle = ready.filter(l => !l.rs);
+  let h = labs.length ? `<p class="hint">${ready.length} laboratori operativi, ${idle.length} liberi. Ogni laboratorio porta avanti una ricerca alla volta.</p>` : '<p class="hint">Costruisci un laboratorio per avviare le ricerche.</p>';
   h += `<p class="hint small">Ogni livello si apre con ${TIER_GATE} ricerche completate del livello precedente.</p>`;
   for (let t = 1; t <= TIERS.length; t++) {
     const list = TECH.filter(T => T.tier === t); if (!list.length) continue;
@@ -230,8 +244,8 @@ function htmlRes() {
         const why = techBlockReason(P, T.id);
         if (why) { st = esc(avail ? why : T.req.filter(r => !S.tech[P][r]).length ? `Bloccata · serve ${T.req.filter(r => !S.tech[P][r]).map(r => TECH_BY[r].name).join(', ')}` : 'Bloccata · livello chiuso'); cls = 'no'; }
         else {
-          dis = !(free.length && S.res[P] >= T.cost); cls = dis ? 'wait' : 'ok';
-          st = !ready.length ? 'Disponibile · serve un laboratorio' : !free.length ? 'Disponibile · laboratori occupati' : S.res[P] < T.cost ? 'Disponibile · gasolio insufficiente' : 'Disponibile';
+          dis = !(idle.length && afford(T.cost)); cls = dis ? 'wait' : 'ok';
+          st = !ready.length ? 'Disponibile · serve un laboratorio' : !idle.length ? 'Disponibile · laboratori occupati' : !afford(T.cost) ? 'Disponibile · gasolio insufficiente' : 'Disponibile';
         }
       }
       h += `<button class="item rsch ${isDone ? 'done' : ''}" data-act="research" data-id="${T.id}" ${dis ? 'disabled' : ''}><span class="fp">${T.time}s</span><span class="nm">${esc(T.name)}</span><span class="cost">${T.cost}</span><span class="ds">${esc(T.desc)}</span><span class="stl ${cls}">${st}</span>${lab ? `<div class="prog"><i data-rb="${lab.id}"></i></div>` : ''}</button>`;
@@ -245,16 +259,16 @@ function htmlDes() {
   // parti ordinate per livello; quelle da ricercare sono spente e mostrano il livello
   const seg = (kind, table, title) => `<div class="sec">${title}</div><div class="seg">${Object.entries(table).sort((a, b) => a[1].tier - b[1].tier).map(([k, v]) => {
     const ok = partReady(kind, k), out = !ok && v.tier > tierCap(P), miss = out ? 'non in missione' : 'da ricercare';
-    const info = kind === 'c' ? `${v.hp} PS · ${v.cost}` : kind === 'p' ? `${Math.round(v.speed * 100)}% vel · ${v.cost}` : v.heal ? `ripara ${dec(v.heal)}/s · ${v.cost}` : `gitt. ${rangeTxt(v)} · ${v.cost}`;
+    const c = free() ? '' : ` · ${v.cost}`, info = kind === 'c' ? `${v.hp} PS${c}` : kind === 'p' ? `${Math.round(v.speed * 100)}% vel${c}` : v.heal ? `ripara ${dec(v.heal)}/s${c}` : `gitt. ${rangeTxt(v)}${c}`;
     return `<button data-act="dpart" data-k="${kind}" data-v="${k}" class="${d[kind] === k ? 'on' : ''}" ${ok ? '' : 'disabled'} title="${esc(v.name)}${ok ? '' : ' · livello ' + TIERS[v.tier - 1] + ', ' + miss}"><span>${esc(v.label || v.name)}</span><small><b class="tr">${TIERS[v.tier - 1]}</b> ${ok ? info : miss}</small></button>`;
   }).join('')}</div>`;
   const exists = S.designs.some(x => x.c === d.c && x.p === d.p && x.w === d.w);
-  let h = `<div class="preview"><canvas id="dprev" width="192" height="144"></canvas><div><div class="pn">${esc(designName(d))}</div><div class="pc">${st.cost} gasolio · ${st.time} s</div></div></div>`;
+  let h = `<div class="preview"><canvas id="dprev" width="192" height="144"></canvas><div><div class="pn">${esc(designName(d))}</div><div class="pc">${free() ? 'Pronto subito, senza costi' : `${st.cost} gasolio · ${st.time} s`}</div></div></div>`;
   const fire = st.hps ? `<div><span>Ripara</span><span>${dec(st.hps)}/s</span></div>` : `<div><span>Danno/s</span><span>${st.dps.toFixed(0)}</span></div><div><span>Gittata</span><span>${rangeTxt(W)}</span></div>`;
   h += `<div class="kv"><div><span>Punti struttura</span><span>${st.hp}</span></div><div><span>Corazza</span><span>${st.armor}</span></div><div><span>Velocità</span><span>${Math.round(st.speed)}</span></div>${fire}<div><span>Acqua</span><span>${PROPS[d.p].air ? 'sorvola' : PROPS[d.p].water ? 'sì' : 'no'}</span></div><div><span>Tipo</span><span>${FAMILIES[W.family] || '—'}</span></div></div>`;
   h += seg('c', CHASSIS, 'Telaio') + seg('p', PROPS, 'Propulsione') + seg('w', WEAPONS, 'Arma');
   h += `<button class="primary" data-act="dsave" ${exists || S.designs.length >= 8 ? 'disabled' : ''}>${exists ? 'Progetto già salvato' : S.designs.length >= 8 ? 'Massimo 8 progetti' : 'Salva il progetto'}</button>`;
-  h += `<div class="sec">Progetti in produzione</div><div class="queue">${S.designs.map((x, i) => `<div class="qrow"><span>${esc(designName(x))} · ${dStats(x, P).cost}</span><button class="x" data-act="ddel" data-i="${i}" aria-label="Elimina progetto" ${S.designs.length <= 1 ? 'disabled' : ''}>×</button></div>`).join('')}</div>`;
+  h += `<div class="sec">Progetti in produzione</div><div class="queue">${S.designs.map((x, i) => `<div class="qrow"><span>${esc(designName(x))}${free() ? '' : ` · ${dStats(x, P).cost}`}</span><button class="x" data-act="ddel" data-i="${i}" aria-label="Elimina progetto" ${S.designs.length <= 1 ? 'disabled' : ''}>×</button></div>`).join('')}</div>`;
   return h;
 }
 function drawPreview() {
@@ -289,7 +303,8 @@ export function renderPanel(force) {
     if (layout.b) { syncDrawer(); $('tabbody').innerHTML = tilesFor(paneTab()); paintTiles($('tabbody')); }
     else {
       for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === ui.tab);
-      $('tabbody').innerHTML = ui.tab === 'build' ? htmlBuild() : ui.tab === 'prod' ? htmlProd() : ui.tab === 'res' ? htmlRes() : htmlDes();
+      $('tabbody').innerHTML = ui.tab === 'build' ? htmlBuild() : ui.tab === 'prod' ? htmlProd() : ui.tab === 'res' ? htmlRes() : ui.tab === 'foe' && free() ? htmlFoe() : htmlDes();
+      if (ui.tab === 'foe') for (const c of $('tabbody').querySelectorAll('canvas[data-veh]')) paintVeh(c);
     }
   }
   for (const el of document.querySelectorAll('[data-hp]')) {
@@ -305,8 +320,10 @@ export function renderPanel(force) {
 }
 export function updateBar() {
   if (!S) return;
-  $('roRes').textContent = fmtN(S.res[P]);
-  if (layout.b) $('drawRes').textContent = fmtN(S.res[P]);
+  // nel poligono i crediti sono illimitati: «∞» al posto del numero
+  const res = free() ? '∞' : fmtN(S.res[P]), rr = $('roRes');
+  if (rr.textContent !== res) rr.textContent = res;
+  if (layout.b && $('drawRes').textContent !== res) $('drawRes').textContent = res;
   $('roPumps').textContent = S.ents.filter(e => !e.dead && e.owner === P && e.type === 'pump' && e.built >= 1).length;
   $('roUnits').textContent = S.ents.filter(e => !e.dead && e.owner === P && e.kind === 'unit').length;
   $('roTime').textContent = fmtTime(S.time);
@@ -411,6 +428,7 @@ export function initUI(cv) {
   $('panel').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b || b.disabled || !S) return;
     const a = b.dataset.act;
+    if (sandboxAct(a, b)) return;
     if (a === 'tab' && layout.b) { ui.placing = null; toggleDrawer(b.dataset.tab); return; }
     if (a === 'go') { openDrawer(b.dataset.tab); return; }
     if (a === 'place' && layout.b) { startPlacing(b.dataset.type); return; }
@@ -501,6 +519,7 @@ export const CONTROLS = `<p class="sec ctlh">Mouse e tastiera</p><dl class="cont
   <div><dt>Frecce · bordi</dt><dd>scorri la mappa (anche spazio o rotella premuta + trascina)</dd></div>
   <div><dt>Rotella</dt><dd>zoom</dd></div>
   <div><dt>Minimappa</dt><dd>clic: visuale lì · clic destro: manda lì i mezzi selezionati</dd></div>
+  <div><dt>Poligono</dt><dd>scheda «Nemici»: scegli mezzi o edifici, «Scegli il punto», poi un clic per ogni gruppo; Esc finisce. «Poligono» e «Misure» in alto a destra sulla mappa</dd></div>
 </dl>
 <p class="sec ctlh">Touch</p><dl class="controls">
   <div><dt>Un dito</dt><dd>scorre la mappa, che continua a scivolare e rallenta; un tocco la ferma</dd></div>
@@ -512,6 +531,7 @@ export const CONTROLS = `<p class="sec ctlh">Mouse e tastiera</p><dl class="cont
   <div><dt>Avvisi · «Allarme»</dt><dd>tocca un avviso per andare lì; «Allarme» porta all’ultimo scontro, toccato di nuovo ai precedenti; le frecce ai bordi indicano scontri fuori visuale</dd></div>
   <div><dt>Minimappa</dt><dd>tocco: visuale lì · tieni premuto con mezzi selezionati: mandali lì</dd></div>
   <div><dt>«Sgancia»</dt><dd>con un bombardiere strategico: sposta il mirino con un tocco o trascinandolo, poi ✓; ✕ annulla</dd></div>
+  <div><dt>Poligono</dt><dd>«Nemici», poi «Scegli il punto»: sposta il mirino, ✓ li fa comparire (anche più volte), ✕ finisce</dd></div>
 </dl>`;
 // Disposizione B (telefono): barra delle schede, cassetto e piazzamento con conferma.
 const CONTROLS_B = `<p class="sec ctlh">Barra e cassetto</p><dl class="controls">

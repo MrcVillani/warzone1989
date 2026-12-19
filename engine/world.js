@@ -1,10 +1,11 @@
 // Stato della partita, entità, visibilità ed eventi verso il client.
 // Le variabili esportate con `let` sono binding "vivi": chi le importa legge sempre il valore attuale,
 // ma solo questo modulo le riassegna.
-import { TILE, MW, MH, N, P, E, B0, B1, ROAD, STRUCTS, CHASSIS, PROPS, WEAPONS, DIFF, BUILDER, TECH_BY, TOWER_MG, TOWER_CN, TOWER_CN75, TOWER_AA, BUNKER_W, NUKE, isBomberDesign, DEFAULT_DESIGNS, MISSIONS, WEATHER, WEATHER_MODES, WEATHER_VAR, SIGHT, RANKS, HERO, HERO_W, HERO_POWER, isHeroDesign, missionOf } from './data.js';
+import { TILE, MW, MH, N, P, E, B0, B1, ROAD, STRUCTS, CHASSIS, PROPS, WEAPONS, DIFF, BUILDER, TECH_BY, TOWER_MG, TOWER_CN, TOWER_CN75, TOWER_AA, BUNKER_W, NUKE, SANDBOX, isBomberDesign, DEFAULT_DESIGNS, MISSIONS, WEATHER, WEATHER_MODES, WEATHER_VAR, SIGHT, RANKS, HERO, HERO_W, HERO_POWER, isHeroDesign, missionOf } from './data.js';
 import { genMap, missionMap } from './map.js';
 import { MAP_BY, drawnMap } from './maps/index.js';
 import { setupMission } from './mission.js';
+import { setupSandbox, normalizeSandbox } from './sandbox.js';
 import { formation } from './path.js';
 import { ftile, mulberry32 } from './util.js';
 
@@ -235,7 +236,15 @@ export function weatherTick() {
 // down: è dal carrozziere; backAt: secondo di gioco del ritorno, null se è in campo; rank e xp aggiornati a ogni
 // promozione; lvl: livello 1–8, il numero della missione); null in schermaglia.
 // Con opts.tech o opts.designs ma senza missione è una schermaglia con quelle ricerche e quei progetti.
+//   sandbox: true = poligono di prova (engine/sandbox.js, dati in SANDBOX): mappa dal seme SANDBOX.seed (il seme passato
+//   si ignora), base del giocatore già montata, nessuna base nemica, tutte le ricerche, costi e tempi zero, niente fine
+//   partita; stato in S.sandbox (assente in ogni altra partita). Non si combina con mission né con map; tech, designs e
+//   autoplay si ignorano; il meteo parte da opts.weather (senza 'variable').
 export function newGame(diff, seed, opts) {
+  const SB = !!(opts && opts.sandbox);
+  if (SB && (opts.mission != null || (opts.map != null && opts.map !== 'casuale'))) throw new Error('Il poligono di prova non si combina con missioni o mappe disegnate.');
+  if (SB && opts.weather === 'variable') throw new Error('Nel poligono di prova il meteo è fisso.');
+  if (SB) seed = SANDBOX.seed;
   const M = opts && opts.mission != null ? missionOf(opts.mission) : null;
   if (opts && opts.mission != null && !M) throw new Error(`Missione sconosciuta: ${opts.mission}`);
   const mapId = opts && opts.map != null && opts.map !== 'casuale' ? opts.map : null;
@@ -251,7 +260,7 @@ export function newGame(diff, seed, opts) {
     timers: { fog: 0, ai: 0, end: 0 }, lastWarn: -99,
     phase: 'play', explored: null, nukes: [], nukeReady: [0, 0],
   };
-  if (opts) {
+  if (opts && !SB) {
     if (opts.tech) for (const id in opts.tech) if (opts.tech[id] && TECH_BY[id]) S.tech[P][id] = true;
     if (Array.isArray(opts.designs) && opts.designs.length) S.designs = opts.designs.filter(validDesign).map(d => ({ c: d.c, p: d.p, w: d.w }));
     if (!S.designs.length) S.designs = DEFAULT_DESIGNS.map(d => ({ ...d }));
@@ -269,6 +278,7 @@ export function newGame(diff, seed, opts) {
   if (M) S.mapOpts = M.map || {};
   setupWorld();
   if (M) setupMission(M, opts && Array.isArray(opts.veterans) ? opts.veterans : []);
+  else if (SB) setupSandbox();
   else if (mapId) for (const o of [P, E]) skirmishBase(o);
   else {
     for (const o of [P, E]) {
@@ -327,6 +337,8 @@ export function loadState(st) {
   // I salvataggi di prima della bomba atomica non hanno bombe né attese.
   S.nukes = Array.isArray(S.nukes) ? S.nukes : [];
   S.nukeReady = Array.isArray(S.nukeReady) && S.nukeReady.length === 2 ? S.nukeReady.map(v => Number(v) || 0) : [0, 0];
+  // Poligono di prova: campi mancanti ai valori di partenza; nelle altre partite (e nei salvataggi di prima) il campo non c'è.
+  if (S.sandbox && typeof S.sandbox === 'object') S.sandbox = normalizeSandbox(S.sandbox); else delete S.sandbox;
   setupWorld();
   for (const e of S.ents) {
     idx.set(e.id, e); if (e.kind === 'struct') markOcc(e, e.id);
@@ -354,6 +366,7 @@ export function serialize() {
 const sightLimited = () => weatherNow().sight < 1;
 export function canSee(owner, e) {
   if (e.owner === owner) return true;
+  if (owner === P && S.sandbox && S.sandbox.fog === false) return true; // poligono con la nebbia di guerra spenta
   if (owner === E && !sightLimited()) return true;
   const g = owner === E ? visE : vis;
   if (e.kind === 'struct') {
@@ -378,6 +391,7 @@ export function updateFog() {
       for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(MW - 1, Math.ceil(cx + r)); x++)
         if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r2) { g[x + y * MW] = 1; if (mine) explored[x + y * MW] = 1; }
   }
+  if (S.sandbox && S.sandbox.fog === false) { vis.fill(1); explored.fill(1); }
   for (const e of S.ents) if (e.kind === 'struct' && e.owner === E && !e.seen && canSee(P, e)) e.seen = true;
   emit('fog');
 }

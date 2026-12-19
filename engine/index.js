@@ -11,3 +11,4 @@ export { step, alive, pumpRate, updUnit, updStruct, followPath } from './sim.js'
 export { aiTick, aiDesign, nukeTarget } from './ai.js';
 export { updateObjective, missionTick } from './mission.js';
 export * from './campaign.js';
+export { sandboxSpawn, sandboxSet, sandboxClear, sandboxResetStats, statKey, designKey, NUKE_KEY } from './sandbox.js';

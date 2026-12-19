@@ -12,6 +12,7 @@ import { uiSfx } from './audio.js';
 import { layout } from './layout.js';
 import { closeDrawer, nearGhost, moveGhost, syncGhost } from './drawer.js';
 import { toggleNuke, cancelNuke, confirmNuke, moveAim, nearAim } from './sgancia.js';
+import { spawnAt, cancelSpawn, moveSpot, nearSpot } from './poligono.js';
 
 // Gesti touch: soglie di movimento e di tempo per distinguere tocco, trascinamento, tocco lungo e doppio tocco.
 // I tempi si misurano sugli istanti degli eventi (evTime); il doppio tocco ha un po' di margine (400 ms) per i
@@ -65,7 +66,7 @@ export function commandAt(wx, wy, touch) {
   if (builders.length && tx >= 0 && ty >= 0 && tx < MW && ty < MH && depIdx[tx + ty * MW] >= 0 && !occ[tx + ty * MW] && explored[tx + ty * MW]) {
     const s = placeStruct(P, 'pump', tx, ty);
     if (s) { cmdBuild(builders, s); if (rest.length) cmdMove(rest, wx, wy, ui.amove); mark(s.x, s.y, '#93c86e'); uiSfx('ordBuild'); ui.amove = false; return; }
-    if (S.res[P] < STRUCTS.pump.cost) toast('Servono 50 di gasolio per una pompa.', 'warn');
+    if (!S.sandbox && S.res[P] < STRUCTS.pump.cost) toast('Servono 50 di gasolio per una pompa.', 'warn');
   }
   cmdMove(units, wx, wy, ui.amove);
   mark(wx, wy, ui.amove ? '#e0564a' : '#93c86e');
@@ -86,17 +87,20 @@ export function tryPlace(wx, wy) {
   const D = STRUCTS[ui.placing];
   const tx = Math.floor(wx / TILE - D.w / 2 + 0.5), ty = Math.floor(wy / TILE - D.h / 2 + 0.5);
   const builders = selUnits().filter(u => u.builder);
-  if (!builders.length) { toast('Seleziona un geniere per costruire.', 'warn'); ui.placing = null; return; }
-  if (S.res[P] < D.cost) { toast(`Servono ${D.cost} di gasolio.`, 'warn'); return; }
+  // nel poligono l'edificio nasce finito (lo fa il motore): il geniere non serve
+  if (!builders.length && !S.sandbox) { toast('Seleziona un geniere per costruire.', 'warn'); ui.placing = null; return; }
+  if (!S.sandbox && S.res[P] < D.cost) { toast(`Servono ${D.cost} di gasolio.`, 'warn'); return; }
   if (!canPlace(P, ui.placing, tx, ty)) { toast(ui.placing === 'pump' ? 'La pompa va su un giacimento libero ed esplorato.' : 'Qui non si può costruire: serve terreno libero ed esplorato.', 'warn'); return; }
   const s = placeStruct(P, ui.placing, tx, ty);
-  if (s) { cmdBuild(builders, s); mark(s.x, s.y, '#93c86e'); uiSfx('ordBuild'); }
+  if (s) { if (builders.length && s.built < 1) cmdBuild(builders, s); mark(s.x, s.y, '#93c86e'); uiSfx('ordBuild'); }
   ui.placing = null; ui.ghost = null; ui.key = '';
 }
 // Clic sinistro o tocco: su un proprio mezzo o edificio lo seleziona; altrove, con dei mezzi selezionati, dà l'ordine
 // (come il clic destro); con solo una fabbrica o il comando selezionati imposta il punto di raduno.
 function clickAt(px, py, touch, shift, dbl, picked) {
   const w = screenToWorld(px, py);
+  // Poligono, nemici da far comparire: sul computer ogni clic li fa comparire; sul telefono il tocco sposta il mirino
+  if (ui.spawn) { if (layout.b) moveSpot(w.x, w.y); else spawnAt(w.x, w.y); return; }
   // «Sgancia»: sul computer il clic sgancia; sul telefono il tocco sposta il mirino (poi ✓)
   if (ui.nuke) { if (layout.b) moveAim(w.x, w.y); else confirmNuke(w.x, w.y); return; }
   if (ui.placing) { tryPlace(w.x, w.y); return; }
@@ -137,7 +141,7 @@ function ghostTo(px, py) { const w = screenToWorld(px, py); moveGhost(w.x, w.y);
 // di un doppio tocco possono essere gestiti più distanti di quanto non siano stati fatti).
 function tapAt(px, py, t = performance.now()) {
   if (ui.placing && ui.ghost) { ghostTo(px, py); return; }
-  if (ui.nuke) { clickAt(px, py, true, false, false, null); return; }
+  if (ui.nuke || ui.spawn) { clickAt(px, py, true, false, false, null); return; }
   const hit = ui.placing || ui.amove ? null : pickTouch(px, py), now = t;
   const dbl = !!hit && hit.kind === 'unit' && hit.owner === P && lastTap.id === hit.id && now - lastTap.t < DBL_MS;
   lastTap = { t: dbl ? 0 : now, id: hit ? hit.id : 0, x: px, y: py };
@@ -147,7 +151,7 @@ function tapAt(px, py, t = performance.now()) {
 // (o su un nemico) con dei mezzi armati selezionati = attacca-muovi lì; altrimenti come un tocco.
 function longTapAt(px, py) {
   if (ui.placing && ui.ghost) { ghostTo(px, py); return; }
-  if (ui.nuke) { clickAt(px, py, true, false, false, null); return; }
+  if (ui.nuke || ui.spawn) { clickAt(px, py, true, false, false, null); return; }
   if (ui.placing) { clickAt(px, py, true, false, false); return; }
   const hit = pickTouch(px, py);
   if (hit && hit.owner === P && hit.kind === 'unit') { selectSameType(hit); return; }
@@ -180,6 +184,7 @@ export function recallSquad(k, center) {
 
 // Deseleziona (Esc o pulsante «Deseleziona»): prima annulla un piazzamento o un attacca-muovi in corso.
 export function deselect() {
+  if (ui.spawn) { cancelSpawn(); return; }
   if (ui.nuke) { cancelNuke(); return; }
   if (ui.placing || ui.amove) { ui.placing = null; ui.ghost = null; ui.amove = false; ui.key = ''; return; }
   setSel([]);
@@ -272,7 +277,8 @@ export function initInput(cv, mini) {
     if (ptrs.size > 2) return;
     if (e.pointerType === 'mouse') {
       if (e.button === 2) {
-        if (ui.nuke) cancelNuke();
+        if (ui.spawn) cancelSpawn();
+        else if (ui.nuke) cancelNuke();
         else if (ui.placing) { ui.placing = null; ui.key = ''; } else if (ui.amove) ui.amove = false;
         else { const w = screenToWorld(x, y); commandAt(w.x, w.y, false); }
         return;
@@ -281,7 +287,7 @@ export function initInput(cv, mini) {
       if (e.button === 0) drag = { type: 'box', sx: x, sy: y, x, y, moved: false, shift: e.shiftKey, touch: false };
     } else {
       // Piazzamento con conferma: il dito sull'edificio lo trascina (altrove scorre la mappa come sempre).
-      if (nearGhost(x, y) || nearAim(x, y)) { const w = screenToWorld(x, y), gp = ui.nuke ? ui.aim : ui.ghost; drag = { type: 'ghost', x, y, ox: gp.x - w.x, oy: gp.y - w.y }; return; }
+      if (nearGhost(x, y) || nearAim(x, y) || nearSpot(x, y)) { const w = screenToWorld(x, y), gp = ui.spawn ? ui.spot : ui.nuke ? ui.aim : ui.ghost; drag = { type: 'ghost', x, y, ox: gp.x - w.x, oy: gp.y - w.y }; return; }
       // Dito: scorre la mappa; fermo e veloce = tocco; fermo per LONG_MS = tocco lungo (poi trascinare = riquadro).
       const now = performance.now();
       const t0 = evTime(e, now), d = { type: 'touch', state: 'press', sx: x, sy: y, x, y, cx: cam.x, cy: cam.y, t0, hist: [{ t: t0, x, y }], timer: 0, halted };
@@ -316,7 +322,7 @@ export function initInput(cv, mini) {
     }
     if (Math.hypot(x - drag.sx, y - drag.sy) > 7) drag.moved = true;
     if (drag.type === 'pan') { cam.x = drag.cx - (x - drag.sx) / cam.z; cam.y = drag.cy - (y - drag.sy) / cam.z; clampCam(); }
-    else { drag.x = x; drag.y = y; fxs.boxSel = drag.moved && !ui.placing ? drag : null; }
+    else { drag.x = x; drag.y = y; fxs.boxSel = drag.moved && !ui.placing && !ui.spawn ? drag : null; }
   });
   const endPtr = e => {
     const had = ptrs.delete(e.pointerId);
@@ -345,7 +351,7 @@ export function initInput(cv, mini) {
     }
     const d = drag; drag = null; fxs.boxSel = null; cv.classList.remove('pan');
     if (e.type === 'pointercancel') return;
-    if (d.type === 'box' && d.moved && !ui.placing) { boxSelect(d, d.shift); return; }
+    if (d.type === 'box' && d.moved && !ui.placing && !ui.spawn) { boxSelect(d, d.shift); return; }
     if (!d.moved) {
       const w = screenToWorld(d.sx, d.sy), hit = pickAt(w.x, w.y, d.touch), now = evTime(e);
       const dbl = hit && lastClick.id === hit.id && now - lastClick.t < 350;
@@ -401,7 +407,7 @@ export function initInput(cv, mini) {
     if (k === ' ') { spaceDown = true; e.preventDefault(); return; }
     if (k.startsWith('Arrow')) { keys.add(k); e.preventDefault(); return; }
     // Esc: prima annulla piazzamento, attacca-muovi e selezione; senza niente da annullare chiude il cassetto
-    if (k === 'Escape') { if (layout.b && ui.drawer && !ui.sel.length && !ui.placing && !ui.amove && !ui.nuke) closeDrawer(); else deselect(); return; }
+    if (k === 'Escape') { if (layout.b && ui.drawer && !ui.sel.length && !ui.placing && !ui.amove && !ui.nuke && !ui.spawn) closeDrawer(); else deselect(); return; }
     // B: «Sgancia» con il bombardiere strategico (di nuovo B annulla)
     if (lk === 'b' && !e.ctrlKey && !e.metaKey) { toggleNuke(); return; }
     if (lk === 'a' && !e.ctrlKey && !e.metaKey) { if (selUnits().some(u => !u.builder)) ui.amove = true; return; }
@@ -452,4 +458,4 @@ export function camScroll(dt) {
   if (vx || vy) { cam.x += vx * sp * dt; cam.y += vy * sp * dt; clampCam(); }
   syncGhost();
 }
-function dragGhost(d) { const w = screenToWorld(d.x, d.y); if (ui.nuke) moveAim(w.x + d.ox, w.y + d.oy); else moveGhost(w.x + d.ox, w.y + d.oy); }
+function dragGhost(d) { const w = screenToWorld(d.x, d.y); if (ui.spawn) moveSpot(w.x + d.ox, w.y + d.oy); else if (ui.nuke) moveAim(w.x + d.ox, w.y + d.oy); else moveGhost(w.x + d.ox, w.y + d.oy); }

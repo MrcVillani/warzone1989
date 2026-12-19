@@ -13,7 +13,7 @@
     <div class="brand" aria-label="Warzone 1989"><span class="w">WARZONE</span><span class="y">1989</span></div>
     <div class="readouts">
       <div class="ro res"><span class="k">Gasolio</span><span class="v" id="roRes">600</span></div>
-      <div class="ro"><span class="k">Pompe</span><span class="v" id="roPumps">0</span></div>
+      <div class="ro no-sbx"><span class="k">Pompe</span><span class="v" id="roPumps">0</span></div>
       <div class="ro"><span class="k">Mezzi</span><span class="v" id="roUnits">0</span></div>
       <div class="ro"><span class="k">Tempo</span><span class="v" id="roTime">00:00</span></div>
     </div>
@@ -53,6 +53,7 @@
         <button class="pbok" id="btnPlaceOk" aria-label="Conferma: costruisci qui" title="Costruisci qui"></button>
       </div>
       <div id="arrows"></div>
+      <div id="sbx" class="sbx-only" hidden></div>
       <div id="toasts" aria-live="polite"></div>
     </main>
     <aside id="panel">
@@ -67,6 +68,7 @@
         <button data-act="tab" data-tab="prod"><span class="tl" data-s="Produci">Produzione</span></button>
         <button data-act="tab" data-tab="res"><span class="tl">Ricerca</span></button>
         <button data-act="tab" data-tab="des"><span class="tl">Progetta</span></button>
+        <button data-act="tab" data-tab="foe" class="sbx-only" aria-label="Nemici: falli comparire sul poligono"><span class="tl">Nemici</span></button>
         <button data-act="tab" data-tab="menu" id="btnMenu" aria-label="Menu della partita: pausa, velocità, suono, comandi, uscita"><span class="tl">Menu</span></button>
       </nav>
       <div id="tabbody"></div>

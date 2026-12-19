@@ -39,6 +39,7 @@ Codice JavaScript puro (moduli ES), senza DOM: gira nel browser e in Node. Si im
 | `mission.js` | preparazione delle missioni della campagna, obiettivi (`S.objective`), ondate dai bordi, fine missione |
 | `campaign.js` | funzioni pure della campagna: `newCampaign`, `startMission`, `finishMission`, `campaignSummary`, `normalizeCampaign` |
 | `nuke.js` | bomba atomica: volo del bombardiere strategico, sgancio, caduta, esplosione, zona radioattiva, uscita dopo lo sgancio (`nukeTick`) |
+| `sandbox.js` | poligono di prova: base già montata, tutto sbloccato, costi e tempi zero, nemici a comando (`sandboxSpawn`), comportamenti «Fermi», «Difendono», «Attaccano» (`sandboxAi`, nemici ancorati aggirati con `sbAvoid`), interruttori (`sandboxSet`), `sandboxClear`, misure per progetto (`S.sandbox.stats`, `dps10`, `sandboxResetStats`) |
 | `ai.js` | IA (per entrambi i lati, `aiTick(owner)`; il giocatore solo in autoplay per le simulazioni). Per il Direttorio Ferreo: pompe, edifici, ricerca, produzione, difesa, ondate; sceglie solo posti raggiungibili e smonta i cantieri bloccati da più di `AI_STALL` secondi |
 
 ### Livelli tecnologici e ricerche
@@ -61,7 +62,7 @@ riparazione (`heal`: cura il mezzo alleato più danneggiato entro 3 caselle, non
 `timers`, `phase` (`play`, `won`, `lost`). Terreno, giacimenti e occupazione si ricalcolano dal seme.
 `S.ai.skip` elenca i giacimenti che l'IA ha scartato perché irraggiungibili; i campi numerici `aiA`…`aiT` sugli
 edifici incompiuti dell'IA servono a riconoscere i cantieri fermi. Il salvataggio (`serialize`) include anche i
-proiettili in volo, che `loadState` rimette nell'array `proj`.
+proiettili in volo, che `loadState` rimette nell'array `proj`. Solo nel poligono c'è anche `sandbox`.
 
 ### Eventi verso il client
 
@@ -102,7 +103,7 @@ Dalla fase aerei: `fx hit` porta `flak` per i colpi di contraerea e `fx boom` po
 | `effects.js` | effetti: esplosioni a fasi (lampo, palla di fuoco, onda d'urto, detriti, fungo, cratere), scintille, torretta sbalzata, crollo degli edifici a fasi |
 | `input.js` | selezione, ordini, scorciatoie; su touch un dito scorre la mappa con inerzia, due dita zoomano, tocco con aggancio, doppio tocco, tocco lungo con riquadro; squadre 1–4 condivise con Ctrl+1–9 |
 | `ui.js` | pannello (Costruisci, Produzione, Ricerca, Progetta), avvisi, barra |
-| `screens.js` | menu principale (Campagna, Schermaglia), elenco missioni, briefing, indicatore dell'obiettivo, rapporti di fine missione e di schermaglia, schermata finale, conferma d'uscita |
+| `screens.js` | menu principale (Campagna, Schermaglia, Poligono di prova), elenco missioni, briefing, indicatore dell'obiettivo, rapporti di fine missione e di schermaglia, schermata finale, conferma d'uscita |
 | `campaign.js` | salvataggio della campagna sul dispositivo (`localStorage`, chiave `wz.campagna`) |
 | `audio.js` | suoni sintetizzati con Web Audio, posizionati rispetto alla visuale, con limite di voci; volume e acceso/spento salvati sul dispositivo |
 | `music.js` | colonna sonora originale generata in tempo reale: strati calma, tensione e battaglia sullo stesso orologio e sulla stessa armonia, con dissolvenze guidate dall'intensità dei combattimenti; temi del menu, vittoria, sconfitta e cambio di fase; un profilo per ogni missione della campagna (`musicMission(id, fase)`: tonalità, tempo, variante del tema, strumenti), frase «Valle liberata» alla fine della campagna; scala di epicità 1–8 per missione (`epic`, strati che si sommano gradino per gradino), motivo della Brigata (`BRIGATA`) che si completa lungo la campagna e culmine a orchestra piena dal gradino 6 negli scontri più intensi, entro un limite di voci (`MUSIC_LIMITS`); volume e acceso/spento salvati sul dispositivo |
@@ -120,6 +121,7 @@ Dalla fase aerei: `fx hit` porta `flak` per i colpi di contraerea e `fx boom` po
 | `air.js` | elicotteri visti dall'alto (rotori, ombra a terra secondo la quota, flusso dei rotori, luci di navigazione, rottami che cadono), bombardiere strategico, scoppi di flak |
 | `nuke.js` | esplosione atomica a fasi (lampo, palla di fuoco, onda d'urto che piega e brucia gli alberi, fungo, cenere, cratere, zona radioattiva), luce, suono, scossa e musica abbassata; rispetta qualità e «riduci movimento» |
 | `sgancia.js` | ordine «Sgancia» (pulsante, scheda del bombardiere, tasto B): mira con clic o con mirino e ✓/✕ su telefono, cerchi di 7 e 4 caselle, avviso «Colpirai anche i tuoi» |
+| `poligono.js` | poligono di prova: scheda «Nemici» (progetti pronti o parti a scelta, quantità, grado, edifici), piazzamento con clic ripetuti o mirino ✓/✕, interruttori «Poligono», riquadro «Misure» aggiornato 3 volte al secondo, avvisi spostati accanto o sotto i riquadri aperti, avvio `startSandbox` |
 | `main.js` | collega eventi e moduli, ciclo di gioco, aggancio di test `window.__wz` (anche `fxq()` e `setFx()` per la qualità, `gfx()` per come si cuoce il terreno e se la visuale è pronta) |
 
 ## Mappe disegnate
@@ -174,6 +176,18 @@ strade). `homeOf(o)` dà il centro della base di partenza di un lato. `S.night` 
   al primo avvio il client applica `completeCampaign` (in `engine/campaign.js`) una volta sola (chiave
   `wz.provaSbloccata`). Senza la variabile la build è quella normale.
 
+## Poligono di prova
+
+`newGame(diff, seed, { sandbox: true })` usa sempre la mappa `genMap(SANDBOX.seed)` con la base del giocatore già
+finita (comando, fabbrica, laboratorio, aeroporto, 3 genieri) e nessun nemico. `S.sandbox` = `{ enemyMode, baseGod,
+hero, fog, stats: [P, E], dps10: [P, E], since }` è assente in ogni altra partita. Con `S.sandbox`: gasolio fisso a
+`SANDBOX.res` (il client mostra «∞»), produzione a passi di `SANDBOX.gap`, edifici finiti al piazzamento, ricerche
+immediate, bombardiere senza limite né attesa, niente IA nemica né fine partita, tutte le ricerche ai due lati
+(`SANDBOX.enemyTech`). I nemici «Fermi» e «Difendono» sono ancorati: non vengono spinti e i percorsi degli altri
+mezzi ne evitano le caselle (`findPath` con `avoid`). Le misure usano `statKey(e)`: `designKey(d)` (`'c/p/w'`),
+`'geniere'`, il tipo dell'edificio o `NUKE_KEY` per la bomba. Il client ripristina anche un poligono salvato; se un
+salvataggio non si riprende lo dice in console e con l'avviso «Salvataggio non ripreso».
+
 ## Campagna
 
 `MISSIONS` in `engine/data.js` descrive le 8 missioni (briefing, obiettivo, livello massimo, seme e ritocchi della
@@ -215,7 +229,7 @@ negli asset (file generato, ignorato da git), lancia `./gradlew assembleDebug` e
 
 - `npm test`: test del motore in Node (`engine/test/`).
 - `npm run e2e`: build, poi prova nel browser su computer, telefono verticale e telefono orizzontale
-  (`tests/e2e/smoke.mjs`, che comprende anche `aerei.mjs` e, per ultima, `prova.mjs`, che prova la versione di
+  (`tests/e2e/smoke.mjs`, che comprende anche `aerei.mjs`, `poligono.mjs` e, per ultima, `prova.mjs`, che prova la versione di
   prova e poi ricostruisce `dist/`), con screenshot in `tests/e2e/out/`. `E2E_PROFILE=<nome>` prova un solo profilo.
 - `node tests/android/verify-apk.mjs`: dopo `npm run android`, controlla pacchetto, versioni SDK, permessi,
   orientamento, firma e che l'asset dell'APK sia identico a `dist/index.html`.

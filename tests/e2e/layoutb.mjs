@@ -220,7 +220,10 @@ async function phoneChecks(page, name, check, todo, portrait) {
     check(railOk, `${name}: la barra delle schede sta ${portrait ? 'in basso, larga quanto lo schermo' : 'a destra, larga 66 px e alta quanto lo schermo'} (${bar.join(', ')})`);
     check(!L.overlaps.length && !L.outside.length && L.drawerHidden && !L.open && L.mapFree,
       `${name}: a cassetto chiuso striscia, riquadro della selezione, ordini, minimappa e barra non si sovrappongono e stanno nello schermo, la mappa è libera (${L.overlaps.length ? 'sovrapposti: ' + L.overlaps.join(', ') : 'nessuna sovrapposizione'}${L.outside.length ? '; fuori: ' + L.outside.join(', ') : ''})`);
-    const rail = await ev(() => [...document.querySelectorAll('#tabs > button')].map(b => { const r = b.getBoundingClientRect(); return { k: b.dataset.tab || b.id, w: Math.round(r.width), h: Math.round(r.height) }; }));
+    // i pulsanti del poligono (.sbx-only, per esempio «Nemici») fuori dal poligono sono nascosti: non si contano
+    const rail = await ev(() => [...document.querySelectorAll('#tabs > button')].filter(b => !b.classList.contains('sbx-only') || getComputedStyle(b).display !== 'none').map(b => { const r = b.getBoundingClientRect(); return { k: b.dataset.tab || b.id, w: Math.round(r.width), h: Math.round(r.height) }; }));
+    const sbxShown = await ev(() => [...document.querySelectorAll('#tabs > .sbx-only, .sbx-only')].filter(b => getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().width > 0).map(b => b.dataset.tab || b.id));
+    check(!sbxShown.length, `${name}: fuori dal poligono i pulsanti del poligono sono nascosti${sbxShown.length ? ' (visibili: ' + sbxShown.join(', ') + ')' : ''}`);
     const want = ['build', 'prod', 'res', 'des', 'btnAlarm', 'menu'];
     const small = rail.filter(b => b.w < 48 || b.h < 48);
     check(JSON.stringify(rail.map(b => b.k)) === JSON.stringify(want) && !small.length,

@@ -8,6 +8,7 @@
 import { TILE, MW, MH, P, E, NUKE } from './data.js';
 import { S, idx, emit, homeOf, speedMul } from './world.js';
 import { edist, hitDamage, kill } from './combat.js';
+import { sbHit, sbGod, NUKE_KEY } from './sandbox.js';
 import { flyTo, followPath } from './sim.js';
 import { setIdle } from './orders.js';
 import { ftile, gridRef, turnToward, angDiff } from './util.js';
@@ -101,9 +102,12 @@ function boom(n) {
   for (const e of S.ents) {
     if (e.dead || e.id === n.bomber || Math.abs(e.x - n.x) > R + 100 || Math.abs(e.y - n.y) > R + 100) continue;
     const d = edist({ x: n.x, y: n.y }, e); if (d >= R) continue;
-    e.hp -= hitDamage(e, NUKE.dmg * (1 - d / R), null);
+    const h = hitDamage(e, NUKE.dmg * (1 - d / R), null);
+    // Poligono di prova: misure e «Base invincibile».
+    if (S.sandbox) sbHit(e, h, n.owner, 0, NUKE_KEY);
+    if (!sbGod(e)) e.hp -= h;
     if (e.kind === 'unit') e.fought = S.time;
-    if (e.hp <= 0) { kill(e, n.owner, 0, true); (e.owner === P ? lost : killed)[e.kind === 'struct' ? 'struct' : 'unit']++; }
+    if (e.hp <= 0) { kill(e, n.owner, 0, true, NUKE_KEY); (e.owner === P ? lost : killed)[e.kind === 'struct' ? 'struct' : 'unit']++; }
   }
   const parts = [], pl = (k, one, many) => `${k} ${k === 1 ? one : many}`, what = c => `${pl(c.struct, 'edificio', 'edifici')}, ${pl(c.unit, 'mezzo', 'mezzi')}`;
   if (killed.struct + killed.unit) parts.push(`nemici distrutti: ${what(killed)}`);
@@ -117,8 +121,9 @@ function radiation(n, dt) {
   const R = n.r * TILE;
   for (const e of S.ents) {
     if (e.dead || e.kind !== 'unit' || e.id === n.bomber || Math.abs(e.x - n.x) > R || Math.abs(e.y - n.y) > R || Math.hypot(e.x - n.x, e.y - n.y) > R) continue;
+    if (S.sandbox) sbHit(e, NUKE.fallout.dps * dt, n.owner, 0, NUKE_KEY);
     e.hp -= NUKE.fallout.dps * dt; e.fought = S.time;
-    if (e.hp <= 0) kill(e, n.owner, 0);
+    if (e.hp <= 0) kill(e, n.owner, 0, false, NUKE_KEY);
   }
 }
 

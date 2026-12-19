@@ -1,7 +1,8 @@
 // Ordini e azioni: li usano sia il giocatore (dal client) sia l'IA nemica.
-import { TILE, MW, MH, P, E, BUILDABLE, STRUCTS, TECH, TECH_BY, TIERS, TIER_GATE, UNIT_CAP, BUILDER, WEAPONS, PROPS, NUKE, isHeroDesign, isBomberDesign } from './data.js';
+import { TILE, MW, MH, P, E, BUILDABLE, STRUCTS, TECH, TECH_BY, TIERS, TIER_GATE, UNIT_CAP, BUILDER, WEAPONS, PROPS, NUKE, SANDBOX, isHeroDesign, isBomberDesign } from './data.js';
 import { S, terr, occ, depIdx, explored, idx, emit, ent, makeStruct, markOcc, dStats, enemyCfg, weaponOf, canHit } from './world.js';
 import { pathTo, formation } from './path.js';
+import { completeStruct } from './sim.js';
 import { ftile, gridRef } from './util.js';
 
 export function setIdle(u) { u.order = { t: 'idle' }; u.path = null; u.gx = u.x; u.gy = u.y; }
@@ -57,9 +58,17 @@ export function canPlace(owner, type, tx, ty, margin = 0) {
   }
   return true;
 }
+// Nel poligono di prova (S.sandbox) non costa nulla e l'edificio nasce finito: eventi placed e subito built.
 export function placeStruct(owner, type, tx, ty) {
   const D = STRUCTS[type];
   if (D.req && !S.tech[owner][D.req]) return null;
+  if (S.sandbox) {
+    if (!canPlace(owner, type, tx, ty)) return null;
+    const s = makeStruct(type, owner, tx, ty, true);
+    emit('placed', { owner, id: s.id, type });
+    completeStruct(s);
+    return s;
+  }
   if (S.res[owner] < D.cost || !canPlace(owner, type, tx, ty)) return null;
   S.res[owner] -= D.cost;
   const s = makeStruct(type, owner, tx, ty, false);
@@ -93,6 +102,8 @@ export function enqueue(s, d, owner) {
   if (unitCount(owner) >= UNIT_CAP) { if (owner === P) emit('toast', { text: `Limite di ${UNIT_CAP} mezzi raggiunto.`, kind: 'warn' }); return false; }
   let cost, total;
   if (d) { const st = dStats(d, owner); cost = st.cost; total = st.time; } else { cost = BUILDER.cost; total = BUILDER.time; }
+  // Poligono di prova: gratis, e il mezzo esce dopo SANDBOX.gap secondi.
+  if (S.sandbox) { cost = 0; total = SANDBOX.gap; }
   if (S.res[owner] < cost) return false;
   S.res[owner] -= cost;
   s.queue.push({ d: d ? { c: d.c, p: d.p, w: d.w } : null, t: 0, total, cost });
@@ -111,10 +122,12 @@ export function bomberCount(owner) {
 }
 // Perché il lato non può mettere in coda un bombardiere strategico all'aeroporto s (frase breve), oppure null se può.
 // Senza s controlla solo ricerca, limite e attesa.
+// Nel poligono di prova (S.sandbox) niente limite di uno per lato, niente attesa e niente costo.
 export function bomberBlockReason(owner, s) {
+  const sb = !!S.sandbox;
   if (!S.tech[owner].nuke) return `Serve ${TECH_BY.nuke.name}.`;
-  if (bomberCount(owner) >= NUKE.max) return 'Un solo bombardiere strategico alla volta.';
-  const wait = (S.nukeReady ? S.nukeReady[owner] : 0) - S.time;
+  if (!sb && bomberCount(owner) >= NUKE.max) return 'Un solo bombardiere strategico alla volta.';
+  const wait = sb ? 0 : (S.nukeReady ? S.nukeReady[owner] : 0) - S.time;
   if (wait > 0) return `Il prossimo bombardiere tra ${Math.ceil(wait)} s.`;
   if (s) {
     if (s.dead || s.type !== 'airfield' || s.owner !== owner) return 'Il bombardiere si produce all’aeroporto.';
@@ -122,7 +135,7 @@ export function bomberBlockReason(owner, s) {
     if (s.queue.length >= 5) return 'Coda piena.';
   }
   if (unitCount(owner) >= UNIT_CAP) return `Limite di ${UNIT_CAP} mezzi raggiunto.`;
-  if (S.res[owner] < NUKE.cost) return `Servono ${NUKE.cost} di gasolio.`;
+  if (!sb && S.res[owner] < NUKE.cost) return `Servono ${NUKE.cost} di gasolio.`;
   return null;
 }
 // Mette in coda il bombardiere strategico all'aeroporto airfieldId (id dell'edificio): costo e tempo da NUKE. La voce
@@ -131,8 +144,9 @@ export function bomberBlockReason(owner, s) {
 export function queueBomber(owner, airfieldId) {
   const s = ent(airfieldId), why = bomberBlockReason(owner, s || { dead: true });
   if (why) { if (owner === P) emit('toast', { text: why, kind: 'warn' }); return false; }
-  S.res[owner] -= NUKE.cost;
-  s.queue.push({ d: { ...NUKE.design }, t: 0, total: NUKE.time, cost: NUKE.cost, bomber: true });
+  const cost = S.sandbox ? 0 : NUKE.cost;
+  S.res[owner] -= cost;
+  s.queue.push({ d: { ...NUKE.design }, t: 0, total: S.sandbox ? SANDBOX.gap : NUKE.time, cost, bomber: true });
   return true;
 }
 // Ordine «Sgancia»: il bombardiere `id` del lato vola in linea retta sul punto (x, y) in pixel (riportato dentro la
@@ -178,6 +192,8 @@ export function startResearch(owner, lab, id) {
   const T = TECH_BY[id];
   if (!lab || lab.dead || lab.type !== 'lab' || lab.owner !== owner || lab.built < 1 || lab.rs) return false;
   if (!techAvail(owner, id) || S.res[owner] < T.cost) return false;
+  // Poligono di prova: gratis e immediata (finisce al passo dopo).
+  if (S.sandbox) { lab.rs = { id, t: 0, total: 0 }; return true; }
   S.res[owner] -= T.cost;
   lab.rs = { id, t: 0, total: T.time * (owner === E ? enemyCfg().rs : 1) };
   return true;

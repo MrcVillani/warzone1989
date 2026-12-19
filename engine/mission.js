@@ -46,7 +46,7 @@ const SLOTS = {
   bunker: [[7, -5], [7, 5], [9, 0]],
 };
 // Edifici già pronti di una base: elenco di tipi (giocatore) o conteggi per tipo (nemico, campi della base).
-function buildBase(o, cx, cy, toward, list) {
+export function buildBase(o, cx, cy, toward, list) {
   const dx = toward.x - cx, dy = toward.y - cy, dl = Math.hypot(dx, dy) || 1, fx = dx / dl, fy = dy / dl;
   const used = {};
   for (const type of list) {
@@ -62,7 +62,7 @@ function buildBase(o, cx, cy, toward, list) {
   }
 }
 // Mezzi in formazione attorno a una casella: progetti (d) o genieri (null).
-function spawnUnits(o, tx, ty, list) {
+export function spawnUnits(o, tx, ty, list) {
   const tiles = formation(tx, ty, list.length, false);
   list.forEach((d, i) => { const t = tiles[i]; if (t) makeUnit(o, d, (t[0] + 0.5) * TILE, (t[1] + 0.5) * TILE); });
 }
@@ -96,7 +96,7 @@ function cleanVeterans(list) {
 }
 // Casella libera accanto al comando del giocatore per la Macchina di Villo: sotto l'angolo del comando verso il
 // centro della mappa; `taken` (facoltativo): caselle già date ad altri mezzi (indici x + y * MW).
-function heroSpot(hq, taken) {
+export function heroSpot(hq, taken) {
   const tiles = formation(hq.tx + hq.w, hq.ty + hq.h, 12, false);
   const t = (taken && tiles.find(([x, y]) => !taken.has(x + y * MW))) || tiles[0] || nearestFree(hq.tx + hq.w, hq.ty + hq.h, false, 8);
   return t ? [(t[0] + 0.5) * TILE, (t[1] + 0.5) * TILE] : null;

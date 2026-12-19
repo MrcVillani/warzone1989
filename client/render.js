@@ -27,6 +27,7 @@ import { drawVehicle as drawGroundVehicle, vehicleExtent as groundExtent } from 
 import { isAir, isBomber, isAirDesign, airPose, drawAir, drawAirShadow, airWash, drawAirWreck, drawHeliIcon, drawBomberIcon, heliExtent, airStats } from './air.js';
 import { drawNukeGround, drawNukeAir, drawNukeFlash, drawNukeAim, nukeLight, nukeLights, nukeFronts, resetNuke, nukeState } from './nuke.js';
 import { trackedBombers } from './alerts.js';
+import { drawSpawn } from './poligono.js';
 
 export { spawnFx, updParts, unitSpawned, structPlaced, structBuilt, mark } from './effects.js';
 export { updHero } from './hero.js';
@@ -485,10 +486,15 @@ export function render(now) {
     const pt = layout.b ? ui.aim : hover.in ? screenToWorld(hover.x, hover.y) : null;
     if (pt) drawNukeAim(g, pt.x, pt.y, ct, rm, !layout.b);
   }
+  if (ui.spawn) {
+    // poligono: dove compariranno i nemici (telefono: il mirino da confermare)
+    const pt = layout.b ? ui.spot : hover.in ? screenToWorld(hover.x, hover.y) : null;
+    if (pt) drawSpawn(g, pt.x, pt.y, ct, rm);
+  }
   if (ui.placing && hover.in) {
     const D = STRUCTS[ui.placing], w = screenToWorld(hover.x, hover.y);
     const tx = Math.floor(w.x / TILE - D.w / 2 + 0.5), ty = Math.floor(w.y / TILE - D.h / 2 + 0.5);
-    const ok = canPlace(P, ui.placing, tx, ty) && S.res[P] >= D.cost;
+    const ok = canPlace(P, ui.placing, tx, ty) && (!!S.sandbox || S.res[P] >= D.cost);
     g.fillStyle = ok ? 'rgba(147,200,110,0.32)' : 'rgba(210,80,60,0.35)'; g.fillRect(tx * TILE, ty * TILE, D.w * TILE, D.h * TILE);
     g.strokeStyle = ok ? '#b8dc8c' : '#e07a66'; g.lineWidth = 1.5; g.strokeRect(tx * TILE + 0.5, ty * TILE + 0.5, D.w * TILE - 1, D.h * TILE - 1);
     if (ui.placing === 'pump') for (const d of deposits) if (!occ[d.x + d.y * MW] && explored[d.x + d.y * MW]) { g.strokeStyle = 'rgba(240,194,122,0.7)'; g.setLineDash([3, 3]); g.strokeRect(d.x * TILE + 2, d.y * TILE + 2, TILE - 4, TILE - 4); g.setLineDash([]); }
@@ -505,7 +511,8 @@ export function render(now) {
   // risorse, e attacca-muovi e piazzamento hanno il loro segnale sul pulsante e nella barra del piazzamento
   if (layout.b) return;
   g.font = '600 12px "IBM Plex Sans Condensed", sans-serif';
-  if (ui.nuke) { g.fillStyle = 'rgba(17,20,18,0.85)'; g.fillRect(8, 8, 262, 24); g.fillStyle = '#ff9c8c'; g.fillText('Sgancia: scegli il punto (Esc annulla)', 16, 24); }
+  if (ui.spawn) { g.fillStyle = 'rgba(17,20,18,0.85)'; g.fillRect(8, 8, 300, 24); g.fillStyle = '#ff9c8c'; g.fillText('Nemici: clic sulla mappa per farli comparire (Esc finisce)', 16, 24); }
+  else if (ui.nuke) { g.fillStyle = 'rgba(17,20,18,0.85)'; g.fillRect(8, 8, 262, 24); g.fillStyle = '#ff9c8c'; g.fillText('Sgancia: scegli il punto (Esc annulla)', 16, 24); }
   else if (ui.amove) { g.fillStyle = 'rgba(17,20,18,0.85)'; g.fillRect(8, 8, 206, 24); g.fillStyle = '#e79a8f'; g.fillText('Attacca-muovi: scegli la destinazione', 16, 24); }
   else if (ui.placing) { g.fillStyle = 'rgba(17,20,18,0.85)'; g.fillRect(8, 8, 246, 24); g.fillStyle = '#f0c27a'; g.fillText(`${STRUCTS[ui.placing].name}: scegli il punto (Esc annulla)`, 16, 24); }
 }

@@ -13,6 +13,7 @@ import { musicSting } from './music.js';
 import { mapPref, setMapPref, mapInfo, weatherPref, setWeatherPref, WEATHER_PREFS } from './prefs.js';
 import { weatherName } from './weather.js';
 import { isLatina, latinaEnd, LATINA_NOTE } from './latina.js';
+import { startSandbox, hasSandbox } from './poligono.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -74,6 +75,11 @@ export function showStart() {
         <div class="mact"><button class="primary" id="ovStart">Inizia la schermaglia</button>${mp.id === 'casuale' ? '<button class="btn" id="ovMap">Cambia carta</button>' : ''}</div>
       </section>
     </div>
+    ${hasSandbox() ? `<section class="mode poly" aria-labelledby="mPoly">
+      <div class="ptext"><p class="mk">Poligono di prova</p><h2 class="mt" id="mPoly">Prova i mezzi</h2>
+      <p class="md">Tutto sbloccato, tempi zero e nemici a comando: provi ogni progetto e confronti i danni. Non conta per la campagna.</p></div>
+      <div class="mact"><button class="btn" id="ovPoly">Apri il poligono</button></div>
+    </section>` : ''}
     <div class="mfoot"><button class="btn" id="ovHelp">Comandi</button><p class="hint">Un clic su un tuo mezzo lo seleziona, un clic sulla mappa gli dà l’ordine. Suono e musica partono al primo tocco: «Suono» nella barra spegne tutto, in «Comandi» regoli la musica.</p></div>
   </div>`);
   bindChips(o, 'diff', d => { ui.diff = d; });
@@ -90,6 +96,11 @@ export function showStart() {
     startGame(ui.diff, S.seed); closeOverlay(); refreshObjective();
     const h = homeOf(P);
     toast(`Sei nel settore ${gridRef(h.x, h.y)}. Manda i genieri sui giacimenti vicini.`);
+  });
+  on('ovPoly', () => {
+    if (!startSandbox()) return;
+    closeOverlay(); refreshObjective();
+    toast('Poligono di prova: apri «Nemici» per farli comparire. Si esce da Menu.');
   });
   on('ovCamp', () => { if (sum.finished) showCampaign(); else showBrief(sum.next); });
   on('ovMissions', () => showCampaign());
@@ -191,6 +202,7 @@ function guessReason(won) {
   return S.timeLimit && S.time >= S.timeLimit ? 'time' : 'destroyed';
 }
 export function showEnd(won, reason) {
+  if (S && S.sandbox) return; // il poligono non ha vittoria né sconfitta
   reason = reason || guessReason(won);
   const i = missionIndex();
   if (i < 0) return showSkirmishEnd(won);
@@ -270,6 +282,18 @@ export function showExitConfirm() {
   if (ui.overlay) return;
   wasPaused = ui.paused;
   const i = missionIndex();
+  if (S.sandbox) {
+    open('exit', `<div class="card narrow" role="alertdialog" aria-labelledby="ovt" aria-describedby="ovd">
+      <p class="eyebrow">Poligono di prova · ${fmtTime(S.time)}</p>
+      <h2 class="title t3" id="ovt">Lasciare il poligono?</h2>
+      <p class="brief" id="ovd">Le prove non si salvano e non contano per la campagna.</p>
+      <div class="actions"><button class="primary" id="ovStay">Resta al poligono</button><button class="btn danger" id="ovLeave">Esci al menu</button></div>
+    </div>`);
+    on('ovStay', cancelExit);
+    on('ovLeave', leaveToMenu);
+    $('ovStay').focus();
+    return;
+  }
   open('exit', `<div class="card narrow" role="alertdialog" aria-labelledby="ovt" aria-describedby="ovd">
     <p class="eyebrow">${i >= 0 ? `Missione ${i + 1} · ${esc(MISSIONS[i].name)}` : 'Schermaglia'} · ${fmtTime(S.time)}</p>
     <h2 class="title t3" id="ovt">${i >= 0 ? 'Lasciare la missione?' : 'Lasciare la partita?'}</h2>
