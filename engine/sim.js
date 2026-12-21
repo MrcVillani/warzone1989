@@ -7,6 +7,7 @@ import { edist, nearestEnemy, aimFire, updProj } from './combat.js';
 import { aiTick } from './ai.js';
 import { missionTick, heroTick } from './mission.js';
 import { bomberTick, nukeTick, bomberOut } from './nuke.js';
+import { sandboxTick, sandboxAi, sbHold, sbStay, sbAnchored, sbAvoid } from './sandbox.js';
 import { turnToward, angDiff, ftile, gridRef } from './util.js';
 
 // Volo in linea retta verso il punto (px, py) per gli aerei: niente terreno, strade, fango né blocchi. true = arrivato
@@ -29,7 +30,9 @@ export function followPath(u, dt, sm = speedMul(u.owner)) {
     if (flyTo(u, (n[0] + 0.5) * TILE, (n[1] + 0.5) * TILE, dt, 3, sm)) { u.pi++; if (u.pi >= u.path.length) { u.path = null; return true; } }
     return false;
   }
-  if (!passable(n[0], n[1], u.water)) {
+  // Casella successiva occupata (un edificio appena piazzato o, nel poligono, un nemico ancorato): nuovo percorso.
+  const av = S.sandbox && !sbAnchored(u) ? sbAvoid() : null;
+  if (!passable(n[0], n[1], u.water) || (av && av[n[0] + n[1] * MW])) {
     const g = u.path[u.path.length - 1]; pathTo(u, (g[0] + 0.5) * TILE, (g[1] + 0.5) * TILE);
     return !u.path;
   }
@@ -73,7 +76,8 @@ function adjTile(s, u) {
   }
   return best;
 }
-function completeStruct(s) {
+// Edificio finito: statistiche, evento built e avviso al giocatore (anche dal piazzamento nel poligono, orders.js).
+export function completeStruct(s) {
   s.built = 1; S.stats.built[s.owner]++;
   const D = STRUCTS[s.type];
   emit('built', { owner: s.owner, id: s.id, type: s.type });
@@ -109,6 +113,9 @@ export function updUnit(u, dt) {
   const rg = u.rank ? (RANKS[u.rank] || RANKS[0]).regen : 0;
   if (rg && u.hp < u.max && S.time - (u.fought ?? -1e9) >= RANK_CALM) u.hp = Math.min(u.max, u.hp + u.max * rg * dt);
   if (u.bomber) { bomberTick(u, dt); return; }
+  // Poligono di prova: i nemici «Fermi» non si muovono e non sparano; quelli che «Difendono» non inseguono (stay).
+  if (S.sandbox && sbHold(u)) { u.path = null; return; }
+  const stay = !!S.sandbox && sbStay(u);
   const w = u.d ? WEAPONS[u.d.w] : null;
   const tx = ftile(u.x), ty = ftile(u.y);
   if (!u.air && !passable(tx, ty, u.water)) {
@@ -130,7 +137,7 @@ export function updUnit(u, dt) {
     u.scan -= dt;
     if (u.order.t !== 'attack' && u.scan <= 0) {
       u.scan = 0.3 + Math.random() * 0.1;
-      const R = (u.order.t === 'move' ? w.range : w.range + 2.5) * TILE;
+      const R = (u.order.t === 'move' || stay ? w.range : w.range + 2.5) * TILE;
       if (!t || edist(u, t) > R) { t = nearestEnemy(u, R, w.minRange, w); u.tgt = t ? t.id : 0; }
     }
   }
@@ -147,7 +154,7 @@ export function updUnit(u, dt) {
     case 'attack': if (t) { if (!inRange) chase(u, t, dt); else u.path = null; } break;
     case 'idle':
       if (t) {
-        if (!inRange) { if (Math.hypot(t.x - u.gx, t.y - u.gy) < 9 * TILE) chase(u, t, dt); else { t = null; u.tgt = 0; u.path = null; } }
+        if (!inRange) { if (!stay && Math.hypot(t.x - u.gx, t.y - u.gy) < 9 * TILE) chase(u, t, dt); else if (!stay || edist(u, t) > w.range * TILE) { t = null; u.tgt = 0; u.path = null; } }
         else u.path = null;
       }
       if (!t) {
@@ -232,7 +239,7 @@ export function updStruct(s, dt) {
       if (s.owner === P) emit('toast', { text: `Ricerca completata: ${TECH_BY[id].name}.` });
     }
   }
-  if (s.type === 'tower' || s.type === 'bunker' || s.type === 'aatower') {
+  if ((s.type === 'tower' || s.type === 'bunker' || s.type === 'aatower') && !(S.sandbox && sbHold(s))) {
     if (s.cd > 0) s.cd -= dt;
     const w = s.type === 'bunker' ? BUNKER_W : s.type === 'aatower' ? TOWER_AA : towerWeapon(s.owner);
     let t = ent(s.tgt);
@@ -254,7 +261,7 @@ export function updStruct(s, dt) {
   }
 }
 // Gli aerei non si scontrano con i mezzi a terra; tra loro si scostano piano (un quarto della spinta), senza limiti
-// di terreno ma dentro la mappa.
+// di terreno ma dentro la mappa. Nel poligono i nemici ancorati («Fermi» e «Difendono», sbAnchored) non si spostano: tutta la spinta va all'altro mezzo.
 function separate() {
   const us = S.ents.filter(e => e.kind === 'unit' && !e.dead);
   for (let i = 0; i < us.length; i++) {
@@ -266,26 +273,32 @@ function separate() {
         const dx = b.x - a.x, dy = b.y - a.y, md = (a.rad + b.rad) * 0.85;
         if (Math.abs(dx) > md || Math.abs(dy) > md) continue;
         const d = Math.hypot(dx, dy); if (d >= md) continue;
-        const push = (md - d) * 0.125, nx = d > 0.01 ? dx / d : 1, ny = d > 0.01 ? dy / d : 0, X = MW * TILE - 1, Y = MH * TILE - 1;
-        a.x = Math.max(0, Math.min(X, a.x - nx * push)); a.y = Math.max(0, Math.min(Y, a.y - ny * push));
-        b.x = Math.max(0, Math.min(X, b.x + nx * push)); b.y = Math.max(0, Math.min(Y, b.y + ny * push));
+        const ha = !!S.sandbox && sbAnchored(a), hb = !!S.sandbox && sbAnchored(b);
+        if (ha && hb) continue;
+        const push = (md - d) * (ha || hb ? 0.25 : 0.125), nx = d > 0.01 ? dx / d : 1, ny = d > 0.01 ? dy / d : 0, X = MW * TILE - 1, Y = MH * TILE - 1;
+        if (!ha) { a.x = Math.max(0, Math.min(X, a.x - nx * push)); a.y = Math.max(0, Math.min(Y, a.y - ny * push)); }
+        if (!hb) { b.x = Math.max(0, Math.min(X, b.x + nx * push)); b.y = Math.max(0, Math.min(Y, b.y + ny * push)); }
         continue;
       }
       const dx = b.x - a.x, dy = b.y - a.y, md = (a.rad + b.rad) * 0.85;
       if (Math.abs(dx) > md || Math.abs(dy) > md) continue;
       const d = Math.hypot(dx, dy) || 0.01; if (d >= md) continue;
-      const push = (md - d) * 0.5, nx = dx / d, ny = dy / d;
+      // Poligono di prova: i nemici ancorati restano al loro posto; la spinta (intera) va solo all'altro mezzo.
+      const ha = !!S.sandbox && sbAnchored(a), hb = !!S.sandbox && sbAnchored(b);
+      if (ha && hb) continue;
+      const push = (md - d) * (ha || hb ? 1 : 0.5), nx = dx / d, ny = dy / d;
       const ax = a.x - nx * push, ay = a.y - ny * push, bx = b.x + nx * push, by = b.y + ny * push;
-      if (passable(ftile(ax), ftile(ay), a.water)) { a.x = ax; a.y = ay; }
-      if (passable(ftile(bx), ftile(by), b.water)) { b.x = bx; b.y = by; }
+      if (!ha && passable(ftile(ax), ftile(ay), a.water)) { a.x = ax; a.y = ay; }
+      if (!hb && passable(ftile(bx), ftile(by), b.water)) { b.x = bx; b.y = by; }
     }
   }
 }
 // Un lato è ancora in gioco finché ha un comando, una fabbrica o un geniere.
 export function alive(o) { return S.ents.some(e => !e.dead && e.owner === o && ((e.kind === 'struct' && (e.type === 'hq' || e.type === 'factory')) || (e.kind === 'unit' && e.builder))); }
 // Fine della schermaglia (in missione decide missionTick, con l'obiettivo).
+// Nel poligono di prova non finisce mai.
 function checkEnd() {
-  if (S.phase !== 'play' || S.objective) return;
+  if (S.phase !== 'play' || S.objective || S.sandbox) return;
   if (!alive(E)) { S.phase = 'won'; emit('end', { won: true, reason: 'destroyed' }); }
   else if (!alive(P)) { S.phase = 'lost'; emit('end', { won: false, reason: 'destroyed' }); }
 }
@@ -302,9 +315,10 @@ export function step(dt) {
   if (S.nukes && S.nukes.length) nukeTick(dt);
   const T = S.timers;
   if ((T.fog -= dt) <= 0) { updateFog(); T.fog = 0.2; }
-  if ((T.ai -= dt) <= 0) { aiTick(); T.ai = 0.5; }
-  if (S.autoplay) { T.aiP = (T.aiP ?? 0.25) - dt; if (T.aiP <= 0) { aiTick(P); T.aiP = 0.5; } }
+  if ((T.ai -= dt) <= 0) { if (S.sandbox) sandboxAi(); else aiTick(); T.ai = 0.5; }
+  if (S.autoplay && !S.sandbox) { T.aiP = (T.aiP ?? 0.25) - dt; if (T.aiP <= 0) { aiTick(P); T.aiP = 0.5; } }
   if (S.objective) { T.obj = (T.obj ?? 0) - dt; if (T.obj <= 0) { T.obj = 0.5; missionTick(); } }
   if ((T.end -= dt) <= 0) { T.end = 1; checkEnd(); }
+  if (S.sandbox) sandboxTick();
   if (S.ents.some(e => e.dead)) S.ents = S.ents.filter(e => !e.dead);
 }

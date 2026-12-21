@@ -1,6 +1,7 @@
 // Passabilità e percorsi (A* su griglia a 8 direzioni, senza tagliare gli angoli).
 import { TILE, MW, MH, N, WATER, ROAD, WALKABLE } from './data.js';
-import { terr, occ, hasRoad, roadMul, offroadMul } from './world.js';
+import { S, terr, occ, hasRoad, roadMul, offroadMul } from './world.js';
+import { sbAvoid, sbAnchored } from './sandbox.js';
 import { ftile } from './util.js';
 
 export function passable(x, y, water) {
@@ -38,8 +39,12 @@ const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -
 // road: moltiplicatore di velocità del mezzo sulla strada (roadMul): entrare in una casella di strada costa 1/road,
 // così il percorso preferisce le strade quando fanno guadagnare tempo. Sulle mappe senza strade (hasRoad falso) il
 // calcolo è quello di sempre.
-export function findPath(sx, sy, gx, gy, water, road = 1) {
+// avoid (facoltativo, solo nel poligono di prova): caselle in più da trattare come occupate (mezzi ancorati, sbAvoid);
+// se la meta è una di queste si va alla casella libera più vicina.
+export function findPath(sx, sy, gx, gy, water, road = 1, avoid = null) {
   if (!passable(gx, gy, water)) { const f = nearestFree(gx, gy, water, 10); if (!f) return null; gx = f[0]; gy = f[1]; }
+  if (avoid && avoid[gx + gy * MW]) { const f = nearestOpen(gx, gy, water, avoid); if (!f) return null; gx = f[0]; gy = f[1]; }
+  const pass = avoid ? (x, y) => passable(x, y, water) && !avoid[x + y * MW] : (x, y) => passable(x, y, water);
   if (sx === gx && sy === gy) return [];
   stampV++; hI.length = 0; hF.length = 0;
   const s = sx + sy * MW, goal = gx + gy * MW;
@@ -58,8 +63,8 @@ export function findPath(sx, sy, gx, gy, water, road = 1) {
     if (++exp > 5000) break;
     for (const [dx, dy, cost] of DIRS) {
       const nx = cx + dx, ny = cy + dy;
-      if (!passable(nx, ny, water)) continue;
-      if (dx && dy && (!passable(cx + dx, cy, water) || !passable(cx, cy + dy, water))) continue;
+      if (!pass(nx, ny)) continue;
+      if (dx && dy && (!pass(cx + dx, cy) || !pass(cx, cy + dy))) continue;
       const n = nx + ny * MW; if (closed[n] === stampV) continue;
       const gg = gS[c] + (rk !== 1 && terr[n] === ROAD ? cost * rk : cost);
       if (stamp[n] !== stampV || gg < gS[n]) { stamp[n] = stampV; gS[n] = gg; from[n] = c; hpush(n, gg + h(nx, ny)); }
@@ -110,6 +115,19 @@ export function reachableAdj(tx, ty, w, h, R) {
 // Il vantaggio della strada per il percorso è quello della propulsione diviso il rallentamento fuori strada del meteo
 // (con la pioggia le strade convengono di più a ruote e semicingoli).
 // Gli aerei (u.air) non usano A*: il percorso è la sola casella d'arrivo, raggiunta in linea retta.
+// Casella libera e non in avoid più vicina a (tx, ty), entro 10 caselle (null se non c'è).
+function nearestOpen(tx, ty, water, avoid) {
+  for (let r = 1; r <= 10; r++) {
+    let best = null, bd = 1e9;
+    for (let y = ty - r; y <= ty + r; y++) for (let x = tx - r; x <= tx + r; x++) {
+      if (Math.max(Math.abs(x - tx), Math.abs(y - ty)) !== r || !passable(x, y, water) || avoid[x + y * MW]) continue;
+      const d = (x - tx) ** 2 + (y - ty) ** 2; if (d < bd) { bd = d; best = [x, y]; }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+// Nel poligono di prova i mezzi a terra (non ancorati) aggirano i nemici ancorati (sbAvoid).
 export function pathTo(u, wx, wy) {
   if (u.air) {
     const gx = Math.max(0, Math.min(MW - 1, ftile(wx))), gy = Math.max(0, Math.min(MH - 1, ftile(wy)));
@@ -117,7 +135,8 @@ export function pathTo(u, wx, wy) {
     u.pi = 0; u.stk = 0; u.sx0 = u.x; u.sy0 = u.y;
     return;
   }
-  const p = findPath(ftile(u.x), ftile(u.y), ftile(wx), ftile(wy), u.water, roadMul(u) / offroadMul(u));
+  const av = S && S.sandbox && !sbAnchored(u) ? sbAvoid() : null;
+  const p = findPath(ftile(u.x), ftile(u.y), ftile(wx), ftile(wy), u.water, roadMul(u) / offroadMul(u), av);
   u.path = p && p.length ? p : null; u.pi = 0; u.stk = 0; u.sx0 = u.x; u.sy0 = u.y;
 }
 // Caselle libere vicine a un punto, per disporre un gruppo senza ammassarlo. air: il gruppo vola, ogni casella

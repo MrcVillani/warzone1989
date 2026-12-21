@@ -385,7 +385,10 @@ export async function runAirChecks({ browser, url, check, todo = check, profiles
         `${name}: la bomba esplode (esplosioni ${boom.fx.booms}, fasi in corso ${boom.fx.blasts.map(b => b.phase).join(',')}, zone ${boom.fx.zones.length})`);
 
       // 6a. Salvataggio con la zona radioattiva attiva (prima di far andare l'effetto)
-      const snap = await page.evaluate(k => { window.__wz.ui.overlay = null; const s = window.__snapFn(); sessionStorage.setItem(k, JSON.stringify(s)); return { n: s.S.nukes.length, zone: s.S.nukes.find(n => n.state === 'zone'), time: s.S.time }; }, SNAP);
+      const snap = await page.evaluate(k => { window.__wz.ui.overlay = null; const s = window.__snapFn(); sessionStorage.setItem(k, JSON.stringify(s)); return { n: s.S.nukes.length, zone: s.S.nukes.find(n => n.state === 'zone'), time: s.S.time, raw: JSON.stringify(s) }; }, SNAP);
+      // Il salvataggio arriva alla pagina ricaricata anche con un secondo script d'avvio (dopo initScript): quello in
+      // sessionStorage a volte si perde con page.reload() (visto in orizzontale nella prova completa: «salvataggio assente»).
+      await page.addInitScript(raw => { window.claude.hot.data = JSON.parse(raw); }, snap.raw);
       // l'effetto vero parte con il lampo e finisce, passando per le sue fasi
       await page.evaluate(() => { window.__wz.ui.paused = false; });
       await page.evaluate(() => __ae.frame());
@@ -404,7 +407,7 @@ export async function runAirChecks({ browser, url, check, todo = check, profiles
       if (re.ov) {
         // diagnosi: perché la partita salvata non si è ripresa (il client ricomincia dal menu se loadState fallisce)
         const why = await page.evaluate(k => {
-          const raw = sessionStorage.getItem(k); if (!raw) return 'salvataggio assente';
+          const raw = sessionStorage.getItem(k) || (window.claude.hot.data && window.claude.hot.data.S ? JSON.stringify(window.claude.hot.data) : null); if (!raw) return 'salvataggio assente';
           let d; try { d = JSON.parse(raw); } catch (e) { return 'JSON non valido: ' + e.message; }
           try { window.__wz.engine.loadState(d.S); return `loadState riuscito a mano (${raw.length} caratteri)`; } catch (e) { return `loadState: ${e.name}: ${e.message} @ ${String(e.stack).split('\n').slice(1, 3).join(' ')}`; }
         }, SNAP);

@@ -331,6 +331,30 @@ export const AI_PLAYER = { label: 'IA del giocatore', first: 600, gap: 95, w0: 6
 // blind secondi di attesa senza bersagli conosciuti prima di mandare il bombardiere sulla base di partenza avversaria.
 export const AI_AIR = { tier3: 8, share: 0.2, aaTowers: 4, nukeMin: 900, safe: 2, saveArmy: 6, blind: 60 };
 
+/* ---------- poligono di prova ----------
+   Partita speciale (newGame(diff, seed, { sandbox: true }), regole in engine/sandbox.js): la mappa è sempre la valle
+   generata dal seme seed (centro pianeggiante, un lago a nord del centro per gli hovercraft, boschi) e il seme passato
+   a newGame si ignora. Base del giocatore già montata in B0: comando più structs, builders genieri accanto al comando
+   e i progetti designs (al più 8, come nel Progetta). Nessuna base nemica.
+   res: gasolio di tutti e due i lati, rimesso a questo valore a ogni passo (il client lo mostra come «∞»): nel poligono
+   produzione, costruzione, ricerca e bombardiere non costano nulla.
+   gap: secondi tra un mezzo e il successivo della stessa coda (fabbrica, comando, aeroporto): il primo esce dopo gap
+   secondi, così i mezzi non nascono uno sopra l'altro. Costruzioni e ricerche finiscono subito.
+   enemyTech: anche il Direttorio ha tutte le ricerche (stesso progetto, stessi numeri per i due lati; torrette nemiche
+   con il cannone 75).
+   modes: comportamenti dei nemici (S.sandbox.enemyMode), il primo è quello di partenza: 'hold' fermi e non sparano,
+   'defend' restano dove sono e sparano a ciò che entra in gittata, 'attack' vanno verso la base del giocatore.
+   spawnMax: mezzi al massimo per ogni sandboxSpawn. window: secondi della finestra mobile del danno al secondo
+   (S.sandbox.dps10). */
+export const SANDBOX = {
+  seed: 10418, res: 999999, gap: 0.1, builders: 3, structs: ['factory', 'lab', 'airfield'], enemyTech: true,
+  modes: ['hold', 'defend', 'attack'], spawnMax: 10, window: 10,
+  designs: [
+    { c: 'H', p: 'T', w: 'CN75' }, { c: 'X', p: 'TR', w: 'CN105' }, { c: 'M', p: 'HT', w: 'HMG' }, { c: 'M', p: 'HT', w: 'FL' },
+    { c: 'H', p: 'V', w: 'RK' }, { c: 'H', p: 'T', w: 'HW' }, { c: 'M', p: 'AIR', w: 'AT' }, { c: 'M', p: 'AIR', w: 'AA' },
+  ],
+};
+
 /* ---------- campagna «Operazione Valle Grigia» ----------
    Ottobre 1989, Valle del Serra: la Brigata Aurora (giocatore) contro il Direttorio Ferreo (IA).
    Ogni missione:

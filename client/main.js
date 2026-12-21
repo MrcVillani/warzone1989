@@ -21,6 +21,7 @@ import { setMapPref, setWeatherPref } from './prefs.js';
 import { resetLatina, latinaFx, latinaBuilt, latinaTick, latinaState } from './latina.js';
 import { initDrawer, updatePlacebar } from './drawer.js';
 import { initScreens, showStart, showEnd, showCampaign, showBrief, refreshObjective, resetObjectiveHud, limitText, missionIndex } from './screens.js';
+import { initSandbox, sandboxTick } from './poligono.js';
 
 const cv = document.getElementById('view'), mini = document.getElementById('mini');
 initRender(cv, mini);
@@ -33,8 +34,24 @@ onAudioReady((ac, master) => attachMusic(ac, master));
 let resizeDue = false;
 onQualityChange(() => { resizeDue = true; });
 
+// Un errore in una parte del fotogramma non deve fermare il ciclo: la parte salta quel fotogramma e le altre
+// vanno avanti. L'errore resta visibile: si segnala come errore non gestito (console e test end-to-end),
+// una sola volta per tipo, così un errore che si ripete non riempie la console a ogni fotogramma.
+const reported = new Set();
+function guard(part, fn) {
+  try { fn(); } catch (err) {
+    const key = `${part}|${err && err.name}|${String(err && err.message).replace(/[-\d.]+/g, '#')}`;
+    if (reported.has(key)) return;
+    reported.add(key);
+    console.error(`Errore nel fotogramma (${part}); il gioco continua.`);
+    if (typeof reportError === 'function') reportError(err); else setTimeout(() => { throw err; });
+  }
+}
 onEvent((type, d) => {
-  if (type === 'world') { resetFx(); resetAlerts(); resetLatina(); resetVeterans(); qualityNewMap(); renderTerrain(S.seed); syncNukes(); }
+  // Nuova mappa o partita caricata: l'evento arriva da dentro loadState, quindi un errore del solo disegno non deve
+  // risalire fino a loadState (la partita salvata andrebbe persa): ogni parte è protetta da sola e l'errore resta
+  // visibile in console.
+  if (type === 'world') { guard('mondo: effetti', resetFx); guard('mondo: avvisi', () => { resetAlerts(); resetLatina(); resetVeterans(); qualityNewMap(); }); guard('mondo: terreno', () => renderTerrain(S.seed)); guard('mondo: atomica', syncNukes); }
   else if (type === 'fog') updateFogImage();
   // i colpi della Macchina di Villo (hero: true) hanno i loro effetti (hero.js) al posto di quelli di serie
   else if (type === 'fx') { if (!heroFx(d)) spawnFx(d); fxSound(d); musicFx(d); alertFx(d); latinaFx(d); }
@@ -103,19 +120,6 @@ function musicFor() {
 }
 
 let last = performance.now(), uiT = 0, mmT = 0;
-// Un errore in una parte del fotogramma non deve fermare il ciclo: la parte salta quel fotogramma e le altre
-// vanno avanti. L'errore resta visibile: si segnala come errore non gestito (console e test end-to-end),
-// una sola volta per tipo, così un errore che si ripete non riempie la console a ogni fotogramma.
-const reported = new Set();
-function guard(part, fn) {
-  try { fn(); } catch (err) {
-    const key = `${part}|${err && err.name}|${String(err && err.message).replace(/[-\d.]+/g, '#')}`;
-    if (reported.has(key)) return;
-    reported.add(key);
-    console.error(`Errore nel fotogramma (${part}); il gioco continua.`);
-    if (typeof reportError === 'function') reportError(err); else setTimeout(() => { throw err; });
-  }
-}
 function frame(now) {
   requestAnimationFrame(frame); // prima del lavoro: anche un errore non previsto non ferma il ciclo
   const iv = now - last, dt = Math.min(0.05, iv / 1000), t0 = performance.now(); last = now;
@@ -130,6 +134,7 @@ function frame(now) {
   if (running && fxPref() === 'auto') { let units = 0; for (const e of S.ents) if (e.kind === 'unit' && !e.dead) units++; guard('qualità', () => unitsTick(units)); }
   guard('disegno', () => render(now));
   guard('frecce', () => { updateArrows(); updateSelCount(); updatePlacebar(); });
+  guard('poligono', () => sandboxTick(iv / 1000));
   if ((mmT -= dt) <= 0) { mmT = 0.1; guard('minimappa', renderMini); }
   if ((uiT -= dt) <= 0) { uiT = 0.2; guard('pannello', () => { renderPanel(false); updateBar(); if (S && S.timeLimit) limitText(); if (S && !ui.overlay) latinaTick(t => toast(t)); }); guard('musica', () => { const m = musicFor(); if (m) { musicMission(S && S.mission, S && S.objective && S.objective.stage); musicMode(m); } });
     // pioggia e suoni ovattati dalla nebbia solo a partita aperta (non sotto menu e briefing)
@@ -148,11 +153,17 @@ function start(data) {
   initUI(cv);
   initDrawer();
   initScreens();
+  initSandbox();
   let restored = false;
   const ctx = (data && data.ctx) || {};
   try {
-    if (data && data.S && data.S.ents) { loadState(data.S); if (data.cam) Object.assign(window.__wz.cam, data.cam); if (!S.mission) { ui.diff = data.S.diff; setMapPref(S.map || 'casuale'); setWeatherPref(S.weatherMode || 'clear'); } restored = true; }
-  } catch (err) { restored = false; }
+    if (data && data.S && data.S.ents) { loadState(data.S); if (data.cam) Object.assign(window.__wz.cam, data.cam); if (!S.mission && !S.sandbox) { ui.diff = data.S.diff; setMapPref(S.map || 'casuale'); setWeatherPref(S.weatherMode || 'clear'); } restored = true; }
+  } catch (err) {
+    // salvataggio non ripreso: si dice perché (console, con lo stack) e si avvisa il giocatore
+    restored = false;
+    console.warn('Salvataggio non ripreso:', err && err.stack ? err.stack : err);
+    setTimeout(() => toast('Salvataggio non ripreso: si riparte dal menu.', 'warn'), 700);
+  }
   if (restored) { ui.techBefore = Array.isArray(ctx.techBefore) ? ctx.techBefore : []; nicksLoad(ctx.nicks); resetObjectiveHud(); }
   // schermate fuori dalla partita: si torna alla stessa (il briefing riprepara la missione da capo)
   if (!restored || ctx.ov === 'start') { if (!restored) startGame(ui.diff, randomSeed()); showStart(); }
