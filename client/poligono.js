@@ -22,6 +22,8 @@ import { rankSvg } from './livery.js';
 import { uiSfx } from './audio.js';
 import { buzz } from './input.js';
 import { drawHeroIcon } from './hero.js';
+import { drawMotoIcon } from './moto.js';
+import { bossList, drawBossIcon } from './boss.js';
 
 const $ = id => document.getElementById(id);
 // Il motore ha il poligono e la partita in corso è il poligono.
@@ -73,13 +75,19 @@ const baseGod = () => !!sb().baseGod;
 // Nebbia di guerra accesa: il motore la tiene nel poligono (fog), altrimenti vale accesa.
 const fogOn = () => (sb().fog == null ? true : !!sb().fog);
 const heroLvl = () => { const v = sb().hero; return v >= 1 && v <= 8 ? v : 0; };
+const motoOn = () => sb().moto === true;
 let lastLvl = 8, fogHint = -1e9;
 
 /* ---------- pannello «Nemici» ---------- */
 export function htmlFoe() {
-  const f = ui.foe, unit = f.mode !== 'struct';
-  let h = `<div class="seg2" role="group" aria-label="Che cosa far comparire">${chip('foemode', 'unit', 'Mezzi', unit)}${chip('foemode', 'struct', 'Edifici', !unit)}</div>`;
-  if (unit) {
+  const f = ui.foe, bosses = hasBosses(), boss = bosses && f.mode === 'boss', unit = f.mode !== 'struct' && !boss;
+  let h = `<div class="${bosses ? 'seg3' : 'seg2'}" role="group" aria-label="Che cosa far comparire">${chip('foemode', 'unit', 'Mezzi', unit)}${chip('foemode', 'struct', 'Edifici', f.mode === 'struct')}${bosses ? chip('foemode', 'boss', 'Boss', boss) : ''}</div>`;
+  if (boss) {
+    // superboss delle operazioni: uno alla volta; il Treno solo dove il motore ha i binari
+    const list = bossList(), cur = list.find(b => b.id === f.boss) || list[0];
+    h += `<div class="sec">Boss</div><div class="tiles t2 bosst">${list.map(b => `<button class="tile ${cur && cur.id === b.id ? 'on' : ''}" data-act="foeboss" data-v="${esc(b.id)}" aria-pressed="${!!(cur && cur.id === b.id)}"><span class="art"><canvas class="bsil" width="120" height="56" data-boss="${b.key}" aria-hidden="true"></canvas></span><span class="nm">${esc(b.name)}</span></button>`).join('')}</div>`;
+    if (cur) h += `<p class="hint small">«${esc(cur.nick)}». ${cur.key === 'treno' ? (engine.railLength && engine.railLength() ? 'Corre sulla ferrovia: compare sul tratto più vicino.' : 'Corre solo sulla ferrovia, che in questa mappa non c’è.') : cur.key === 'leviatano' ? 'Va messo in acqua profonda.' : 'Compare dove tocchi, se c’è posto.'}</p>`;
+  } else if (unit) {
     const d = f.d, st = dStats(d, E), W = WEAPONS[d.w];
     const fire = st.hps ? `ripara ${dec(st.hps)}/s` : `${st.dps.toFixed(0)} danni/s · gittata ${rangeTxt(W)}`;
     h += `<div class="fprev"><span class="art">${vc(d, E)}</span><div class="pinfo"><div class="pn">${esc(designName(d))}</div><div class="pc">${st.hp} PS · corazza ${st.armor} · ${fire}${PROPS[d.p].air ? ' · vola' : ''}</div></div></div>`;
@@ -92,7 +100,8 @@ export function htmlFoe() {
     h += `<div class="tiles t3">${FOE_STRUCTS.map(t => `<button class="tile ${f.struct === t ? 'on' : ''}" data-act="foest" data-v="${t}" aria-pressed="${f.struct === t}"><span class="art">${structArt(t)}</span><span class="nm">${esc(STRUCTS[t].name)}</span></button>`).join('')}</div>`;
     h += `<p class="hint small">${esc(STRUCTS[f.struct].desc)}</p>`;
   }
-  const what = unit ? `${f.n} × ${esc(designName(f.d))}` : esc(STRUCTS[f.struct].name);
+  const bcur = boss ? bossList().find(b => b.id === f.boss) || bossList()[0] : null;
+  const what = boss ? esc(bcur ? bcur.name : 'Boss') : unit ? `${f.n} × ${esc(designName(f.d))}` : esc(STRUCTS[f.struct].name);
   h += `<div class="fgo"><button class="primary wide ${ui.spawn ? 'on' : ''}" data-act="foego" aria-pressed="${ui.spawn}">${ui.spawn ? 'Finisci di piazzare' : 'Scegli il punto'}</button><span class="fwhat">${what}</span></div>`;
   h += `<div class="sec">Comportamento dei nemici</div><div class="chips seg3" role="group" aria-label="Comportamento dei nemici">${MODES.map(([k, l]) => chip('foebeh', k, l, enemyMode() === k)).join('')}</div>`;
   h += `<p class="hint small">${esc(MODES.find(m => m[0] === enemyMode())[2])}.</p>`;
@@ -101,6 +110,10 @@ export function htmlFoe() {
 }
 // Chiave del pannello: si ricostruisce solo quando cambia.
 export const foeKey = () => [JSON.stringify(ui.foe), ui.spawn, enemyMode()].join('|');
+// Il motore sa far comparire i boss nel poligono (BOSSES con almeno un boss).
+export const hasBosses = () => bossList().length > 0;
+// Sagome dei boss nelle tessere (dopo che il pannello è stato scritto).
+export function paintBossTiles(root) { if (root) root.querySelectorAll('canvas[data-boss]').forEach(c => { const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); try { drawBossIcon(g, c.dataset.boss, c.width, c.height, getComputedStyle(document.documentElement).getPropertyValue('--boss-hi').trim() || '#ffb4a8'); } catch (e) { /* sagoma non disegnabile */ } }); }
 
 /* ---------- interruttori del poligono ---------- */
 export function htmlPoly() {
@@ -108,13 +121,14 @@ export function htmlPoly() {
   return `<div class="poly">
     <div class="prow"><span class="lbl">Base invincibile</span>${yes('polygod', baseGod())}</div>
     <div class="prow"><span class="lbl">Macchina di Villo</span>${yes('polyhero', !!lvl)}</div>
+    <div class="prow lv ${lvl ? '' : 'off'}"><span class="lbl">In moto</span><div class="chips seg2">${chip('polymoto', 1, 'Sì', motoOn())}${chip('polymoto', 0, 'No', !motoOn())}</div></div>
     <div class="prow lv ${lvl ? '' : 'off'}"><span class="lbl">Livello</span><div class="chips seg8" role="group" aria-label="Livello della Macchina di Villo">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => chip('polylvl', n, String(n), lvl === n)).join('')}</div></div>
     <div class="prow"><span class="lbl">Meteo</span><div class="chips seg3">${WX.map(([k, l]) => chip('polywx', k, l, (S.weather || 'clear') === k)).join('')}</div></div>
     <div class="prow"><span class="lbl">Ora</span><div class="chips seg2">${chip('polynight', 0, 'Giorno', !S.night)}${chip('polynight', 1, 'Notte', !!S.night)}</div></div>
     <div class="prow"><span class="lbl">Nebbia di guerra</span>${yes('polyfog', fogOn())}</div>
   </div>`;
 }
-export const polyKey = () => [baseGod(), heroLvl(), S.weather, !!S.night, fogOn()].join('|');
+export const polyKey = () => [baseGod(), heroLvl(), motoOn(), S.weather, !!S.night, fogOn()].join('|');
 
 // Azioni dei pannelli del poligono (data-act). true se l'azione era del poligono.
 export function sandboxAct(a, b) {
@@ -122,7 +136,8 @@ export function sandboxAct(a, b) {
   if (!sbx()) return true;
   const v = b.dataset.v, f = ui.foe;
   const set = o => { const g = fn('sandboxSet'); if (g) g(o); };
-  if (a === 'foemode') { f.mode = v === 'struct' ? 'struct' : 'unit'; }
+  if (a === 'foemode') { f.mode = v === 'struct' ? 'struct' : v === 'boss' ? 'boss' : 'unit'; if (f.mode === 'boss' && !f.boss) { const b = bossList()[0]; f.boss = b ? b.id : null; } }
+  else if (a === 'foeboss') { f.boss = v; f.mode = 'boss'; }
   else if (a === 'foepre') { const x = PRESETS[+v]; if (x) f.d = { ...x.d }; f.mode = 'unit'; }
   else if (a === 'foepart') { const [k, key] = v.split(':'); f.d = { ...f.d, [k]: key }; }
   else if (a === 'foen') f.n = +v;
@@ -137,6 +152,8 @@ export function sandboxAct(a, b) {
   else if (a === 'polygod') set({ baseGod: v === '1' });
   else if (a === 'polyhero') set({ hero: v === '1' ? lastLvl : false });
   else if (a === 'polylvl') { lastLvl = +v; set({ hero: lastLvl }); }
+  // «In moto»: serve Villo in campo (se è spento si accende al livello scelto)
+  else if (a === 'polymoto') { if (v === '1' && !heroLvl()) set({ hero: lastLvl }); set({ moto: v === '1' }); }
   else if (a === 'polywx') set({ weather: v });
   else if (a === 'polynight') set({ night: v === '1' });
   else if (a === 'polyfog') set({ fog: v === '1' });
@@ -160,11 +177,13 @@ export function cancelSpawn() { if (!ui.spawn) return; ui.spawn = false; ui.spot
 // Fa comparire i nemici scelti nel punto (x, y) in pixel del mondo; false se il motore rifiuta il posto.
 export function spawnAt(x, y) {
   const spawn = fn('sandboxSpawn'); if (!spawn || !sbx()) return false;
-  const f = ui.foe, spec = f.mode === 'struct' ? { struct: f.struct, rank: 0 } : { design: { ...f.d }, n: f.n, rank: f.rank };
+  const f = ui.foe, bossId = f.mode === 'boss' ? (f.boss || (bossList()[0] || {}).id) : null;
+  const spec = bossId ? { boss: bossId } : f.mode === 'struct' ? { struct: f.struct, rank: 0 } : { design: { ...f.d }, n: f.n, rank: f.rank };
   let ids = null;
   try { ids = spawn(E, spec, x, y); } catch (err) { console.warn('Comparsa dei nemici non riuscita:', err && err.stack || err); }
   if (!ids || (Array.isArray(ids) && !ids.length)) {
-    toast(f.mode === 'struct' ? 'Qui non si può: serve terreno libero ed esplorato.' : 'Qui non possono comparire: cerca terreno libero.', 'warn');
+    const bk = bossId ? (bossList().find(b => b.id === bossId) || {}).key : null;
+    toast(bk === 'treno' ? 'Il Treno corazzato corre solo sulla ferrovia, che qui non c’è: affrontalo in «Binario morto».' : bk === 'leviatano' ? 'Il Leviatano va messo in acqua profonda, al largo.' : bossId ? 'Il boss non entra qui: serve più spazio libero.' : f.mode === 'struct' ? 'Qui non si può: serve terreno libero ed esplorato.' : 'Qui non possono comparire: cerca terreno libero.', 'warn');
     buzz(40);
     return false;
   }
@@ -183,6 +202,7 @@ export function nearSpot(px, py) {
 // Barra di conferma (telefono).
 export function spotText() {
   const f = ui.foe;
+  if (f.mode === 'boss') { const b = bossList().find(x => x.id === f.boss) || bossList()[0]; return { title: b ? b.name : 'Boss', meta: 'superboss · nemico' }; }
   return f.mode === 'struct' ? { title: STRUCTS[f.struct].name, meta: `${STRUCTS[f.struct].w}×${STRUCTS[f.struct].h} · nemico` }
     : { title: `${f.n} × ${designName(f.d)}`, meta: `${RANKS[f.rank].name} · nemici` };
 }
@@ -192,7 +212,13 @@ export function drawSpawn(g, x, y, t, rm) {
   const f = ui.foe;
   g.save();
   g.lineWidth = 2; g.strokeStyle = '#ff7a66'; g.fillStyle = 'rgba(224,86,74,0.14)';
-  if (f.mode === 'struct') {
+  if (f.mode === 'boss') {
+    // superboss: cerchio grande con la scritta
+    const r = TILE * 2.2;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.setLineDash([9, 6]); g.lineDashOffset = rm ? 0 : -t * 14; g.stroke(); g.setLineDash([]);
+    g.font = '600 12px "IBM Plex Sans Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 3; g.strokeStyle = 'rgba(17,20,18,0.85)'; g.strokeText('BOSS', x, y); g.fillStyle = '#ffd2c8'; g.fillText('BOSS', x, y);
+  } else if (f.mode === 'struct') {
     // come il motore: l'edificio è centrato sulla casella del punto
     const D = STRUCTS[f.struct], tx = Math.floor(x / TILE) - Math.floor((D.w - 1) / 2), ty = Math.floor(y / TILE) - Math.floor((D.h - 1) / 2);
     g.fillRect(tx * TILE, ty * TILE, D.w * TILE, D.h * TILE);
@@ -238,15 +264,17 @@ export function statRows() {
 }
 // Che cosa è una chiave di progetto: un progetto (telaio, propulsione, arma: «M,HT,CN», «M-HT-CN», «MHTCN»…), un
 // edificio, i genieri.
-const C_KEYS = [...Object.keys(CHASSIS), 'VILLO', 'BMB'], P_KEYS = Object.keys(PROPS), W_KEYS = [...Object.keys(WEAPONS), 'VILLO', 'NUKE'];
+const C_KEYS = [...new Set([...Object.keys(CHASSIS), 'VILLO', 'MOTO', 'BMB'])], P_KEYS = Object.keys(PROPS), W_KEYS = [...new Set([...Object.keys(WEAPONS), 'VILLO', 'MOTO', 'NUKE'])];
 const keyCache = new Map();
 export function parseKey(key) {
   if (keyCache.has(key)) return keyCache.get(key);
   let r = null;
   const k = String(key);
-  if (STRUCTS[k]) r = { struct: k };
+  if (/^boss:/.test(k)) r = { boss: k.slice(5) }; // superboss: «boss:<chiave di BOSSES>»
+  else if (STRUCTS[k]) r = { struct: k };
   else if (/^(builder|geniere|b)$/i.test(k)) r = { builder: true };
   else if (/^(villo|hero)$/i.test(k)) r = { d: { c: 'VILLO', p: 'W', w: 'VILLO' } };
+  else if (/^moto$/i.test(k)) r = { d: { c: 'MOTO', p: 'W', w: 'MOTO' } };
   else {
     const parts = k.split(/[^A-Za-z0-9]+/).filter(Boolean);
     if (parts.length >= 3) { const [c, p, w] = parts.slice(-3); if (C_KEYS.includes(c) && P_KEYS.includes(p) && W_KEYS.includes(w)) r = { d: { c, p, w } }; }
@@ -255,7 +283,7 @@ export function parseKey(key) {
   keyCache.set(key, r);
   return r;
 }
-const keyName = key => { const r = parseKey(key); if (!r) return String(key); if (r.struct) return STRUCTS[r.struct].name; if (r.builder) return 'Geniere'; try { return designName(r.d); } catch (e) { return String(key); } };
+const keyName = key => { const r = parseKey(key); if (!r) return String(key); if (r.boss) return (engine.BOSSES && engine.BOSSES[r.boss] && engine.BOSSES[r.boss].name) || 'Superboss'; if (r.struct) return STRUCTS[r.struct].name; if (r.builder) return 'Geniere'; try { return designName(r.d); } catch (e) { return String(key); } };
 // Numeri compatti: 12.345, 123 k, 1,2 M (la Macchina di Villo fa danni enormi).
 export function fmtStat(v) {
   const a = Math.abs(v);
@@ -269,6 +297,7 @@ let measKey = null, measT = 0;
 const COLS = [['dealt', 'Fatti', 'Danni fatti'], ['taken', 'Subiti', 'Danni subiti'], ['kills', 'Uccisi', 'Uccisioni'], ['lost', 'Persi', 'Perdite'], ['dps', 'DPS', 'Danno al secondo negli ultimi 10 secondi']];
 function iconHtml(row) {
   const r = parseKey(row.key);
+  if (r && r.boss) return `<span class="mi txt" title="Superboss">B</span>`;
   if (r && r.struct) return `<span class="mi">${structArt(r.struct, 'sart')}</span>`;
   if (r && r.d) return `<span class="mi">${vc(r.d, row.owner, 72, 44)}</span>`;
   return `<span class="mi txt" title="Genieri">G</span>`;
@@ -300,16 +329,17 @@ function measTick(force) {
 export function paintVeh(c) {
   const [cc, p, w] = c.dataset.veh.split(','), d = { c: cc, p, w };
   if (!CHASSIS[cc] || !PROPS[p] || !WEAPONS[w]) return;
-  if (CHASSIS[cc].hero) { heroIcon(c); return; }
+  if (CHASSIS[cc].hero) { heroIcon(c, !!CHASSIS[cc].moto); return; }
   try { drawVehIcon(c, d, -0.35, null, PAL[+c.dataset.side === E ? E : P]); } catch (err) { /* icona non disegnabile: resta vuota */ }
 }
 
 // La Macchina di Villo nelle misure: la sua berlina (hero.js), inquadrata nella casella.
-function heroIcon(c) {
+// (la Moto di Villo: la sua moto con Villo in sella, moto.js)
+function heroIcon(c, moto) {
   const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
-  const sc = Math.min(c.width / 30, c.height / 18);
+  const sc = Math.min(c.width / (moto ? 25 : 30), c.height / (moto ? 14 : 18));
   g.translate(c.width / 2, c.height / 2); g.scale(sc, sc);
-  try { drawHeroIcon(g, P, -0.35); } catch (err) { /* icona non disegnabile: resta vuota */ }
+  try { if (moto) drawMotoIcon(g, P, -0.35); else drawHeroIcon(g, P, -0.35); } catch (err) { /* icona non disegnabile: resta vuota */ }
 }
 
 /* ---------- pannellini sopra la mappa ---------- */

@@ -101,7 +101,7 @@ function boom(x, y, size, kind) {
       t: 0, life: WRECK_LIFE[lvl] * (rm ? 0.7 : 1), ph: Math.random() * 6, fly,
       // burn: quota della vita in cui il relitto brucia (la metà sotto la pioggia); rank, owner: il relitto di un
       // veterano conserva le cromature, quello di un asso anche l'alettone
-      burn: 0.3 * burnK(), rank: u && !u.builder ? u.rank || 0 : 0, owner: u ? u.owner : 0, hero: !!(u && u.hero),
+      burn: 0.3 * burnK(), rank: u && !u.builder ? u.rank || 0 : 0, owner: u ? u.owner : 0, hero: !!(u && u.hero), moto: !!(u && u.moto),
     });
   } else if (kind === 'struct') {
     // edificio che crolla a fasi (structs.js): qui solo l'inizio, polvere e detriti arrivano in updParts
@@ -162,7 +162,9 @@ function muzzle(ev) {
   if (!nearView(ev.x, ev.y, 60)) return;
   const w = ev.w || (ev.s <= 3 ? 'MG' : 'CN'), [st, sc, life] = MZ[w] || MZ.CN;
   let a = Math.random() * 7, bd = 900, who = null;
-  for (const s of S.ents) {
+  // direzione già nota (bocca di una parte di un superboss, boss.js): niente ricerca del tiratore
+  if (ev.dir != null) { a = ev.dir; bd = -1; }
+  if (bd > 0) for (const s of S.ents) {
     if (s.dead || (ev.owner != null && s.owner !== ev.owner) || (s.kind === 'struct' && s.type !== 'tower' && s.type !== 'bunker' && s.type !== 'aatower')) continue;
     const dx = ev.x - s.x, dy = ev.y - s.y; if (dx > 34 || dx < -34 || dy > 34 || dy < -34) continue;
     const d = dx * dx + dy * dy; if (d < bd && d > 4) { bd = d; a = Math.atan2(dy, dx); who = s; }
@@ -251,6 +253,8 @@ export function spawnFx(e) {
       break;
   }
 }
+// Esplosione disegnata senza un evento del motore (scoppi a catena dei superboss, boss.js): come un colpo grosso.
+export function blast(x, y, size, kind = 'shot') { boom(x, y, size, kind); }
 // Polvere a terra (mezzo che esce, edificio che si posa o crolla). big: più grande, più veloce e più lunga.
 export function dust(x, y, r, n, big = 1) {
   n = Math.max(1, Math.round(n * fxq.q.dens));
@@ -369,6 +373,7 @@ export function updParts(dt) {
   const ex = fxq.q.exhaust * (rm ? 0.5 : 1);
   for (const e of S.ents) {
     if (e.dead || !nearView(e.x, e.y, 40)) continue;
+    if (e.boss) continue; // i superboss hanno scarichi e fumo propri (boss.js)
     if (ex && e.kind === 'unit' && !e.builder && !isAir(e)) {
       const v = poseOf(e.id), acc = v && v.acc > 20, mv = v && v.spd > 5;
       // lo scarico grosso del veterano sbuffa di più, il doppio scarico dell'asso ancora di più e da tutti e due i tubi

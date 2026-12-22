@@ -170,11 +170,12 @@ function parseKey(k) {
 const INSTR = new Set(['horn', 'reed', 'horn2', 'reed2']);
 
 export function checkProfiles(check) {
-  // Ogni missione ha il suo profilo, con tonalità e tempo propri; contrattacco/2 e valle-liberata esistono.
+  // Ogni missione ha il suo profilo, con tonalità e tempo propri; oltre alle missioni esistono contrattacco/2,
+  // valle-liberata e (piano 11, operazioni speciali) operazione e boss, che non sono missioni.
   const ids = MISSIONS.map(m => m.id);
   const missing = ids.filter(id => !MUSIC_PROFILES.includes(id) || musicProfile(id).id !== id);
   const extra = MUSIC_PROFILES.filter(id => !ids.includes(id));
-  check(MISSIONS.length === 8 && !missing.length && extra.sort().join(',') === 'contrattacco/2,valle-liberata',
+  check(MISSIONS.length === 8 && !missing.length && extra.sort().join(',') === 'boss,contrattacco/2,operazione,valle-liberata',
     `profili: ognuna delle 8 missioni ha il suo profilo musicale (${missing.length ? 'mancano ' + missing.join(', ') : 'nessuno mancante'}; altri: ${extra.join(', ')})`);
   const base = musicProfile(null), unknown = musicProfile('missione-inesistente');
   check(base.id === null && base.key === 're minore' && base.bpm === 72 && unknown === base,
@@ -223,6 +224,10 @@ export function checkProfiles(check) {
   // Le missioni non condividono la stessa coppia tonalità-tempo (ognuna ha il suo carattere).
   const pairs = MISSIONS.map(m => `${musicProfile(m.id).key}/${musicProfile(m.id).bpm}`);
   check(new Set(pairs).size === pairs.length, `profili: le 8 missioni hanno tonalità e tempo diversi tra loro (${pairs.join(', ')})`);
+  // I profili delle operazioni speciali esistono, sono diversi tra loro e non coincidono con nessuna missione.
+  const op = musicProfile('operazione'), bo = musicProfile('boss'), opPairs = [op, bo].map(p => `${p.key}/${p.bpm}`);
+  check(op.id === 'operazione' && bo.id === 'boss' && opPairs[0] !== opPairs[1] && !opPairs.some(x => pairs.includes(x)),
+    `profili: «operazione» e «boss» hanno un profilo proprio, diverso da quello delle 8 missioni (${opPairs.join(', ')})`);
   const c1 = musicProfile('contrattacco'), c2 = musicProfile('contrattacco/2');
   check(c2.base === 'contrattacco' && c1.bpm === c2.bpm && c1.tonicBass % 12 === c2.tonicBass % 12 && c2.key === 'la maggiore',
     `profili: la fase 2 di «Contrattacco» ha la stessa tonica e lo stesso tempo (${c1.key} → ${c2.key}, ${c1.bpm} → ${c2.bpm} battiti)`);

@@ -142,16 +142,16 @@ export const RANK_CALM = 6;
 // VETERANS_RANK in su).
 export const VETERANS_MAX = 3, VETERANS_RANK = 2;
 
-/* ---------- Macchina di Villo (solo campagna) ----------
-   Mezzo speciale del giocatore, presente in ogni missione accanto al comando; non si produce e non c'è in
-   schermaglia. È un mezzo come gli altri (kind 'unit') con hero: 'villo' e progetto HERO.design: va su ruote (PROPS.W:
+/* ---------- Macchina di Villo (campagna e operazioni speciali) ----------
+   Mezzo speciale del giocatore, presente in ogni missione e in ogni operazione speciale (livello OPERATION_HERO_LEVEL)
+   accanto al comando; non si produce e non c'è in schermaglia. Contro i superboss vale senza HERO_POWER (BOSS_RULES). È un mezzo come gli altri (kind 'unit') con hero: 'villo' e progetto HERO.design: va su ruote (PROPS.W:
    vantaggio delle strade, fango della pioggia), sale di grado, l'IA in autoplay lo usa come mezzo d'attacco.
    levels: una riga per missione (livello 1–8 = numero della missione), da moltiplicare per HERO_POWER (hp, dmg,
    worth; vedi sotto): hp punti struttura, armor corazza (più le
    ricerche di corazza, come per tutti i mezzi), dmg danno di un colpo normale, worth valore in gasolio per i conti
    dell'IA (circa cinque dei migliori mezzi di quel livello tecnologico). speed in pixel al secondo (senza ricerche).
    respawn: se viene distrutta, torna accanto al comando dopo questi secondi di gioco (se il comando esiste ancora).
-   HERO_W «Bassi a palla»: scarica immediata che esplode sul bersaglio (proj 'bass') con danno ad area (splash,
+   HERO_W «Bassi a palla» (aa 1: colpisce anche gli aerei, a danno pieno; in campagna il nemico non ne ha): scarica immediata che esplode sul bersaglio (proj 'bass') con danno ad area (splash,
    caselle; pieno al centro, metà sul bordo); ogni bigEvery colpi è un «colpo grosso»: danno × bigDmg e area bigSplash.
    Il telaio e l'arma stanno anche in CHASSIS.VILLO e WEAPONS.VILLO come voci non enumerabili: chi cerca per chiave
    (CHASSIS[u.d.c], WEAPONS[u.d.w]) li trova, mentre gli elenchi (menu «Progetta», IA, ricerche) non li vedono. */
@@ -162,7 +162,7 @@ export const VETERANS_MAX = 3, VETERANS_RANK = 2;
 export const HERO_POWER = 100;
 export const HERO_W = {
   key: 'VILLO', hero: true, name: 'Bassi a palla', short: 'Bassi', tier: 1, family: 'hero', dmg: 28, rof: 1.5, range: 6,
-  splash: 1.5, proj: 'bass', bigEvery: 3, bigDmg: 1.8, bigSplash: 2.4, cost: 0, req: null,
+  splash: 1.5, aa: 1, proj: 'bass', bigEvery: 3, bigDmg: 1.8, bigSplash: 2.4, cost: 0, req: null,
 };
 export const HERO = {
   id: 'villo', name: 'Macchina di Villo', label: 'Berlina', design: { c: 'VILLO', p: 'W', w: 'VILLO' },
@@ -183,6 +183,33 @@ Object.defineProperty(CHASSIS, 'VILLO', {
   value: { hero: true, name: HERO.name, label: HERO.label, tier: 1, hp: HERO.levels[0].hp, armor: HERO.levels[0].armor, cost: 0, wt: 1, size: HERO.size, rad: HERO.rad, req: null },
 });
 Object.defineProperty(WEAPONS, 'VILLO', { enumerable: false, value: HERO_W });
+/* Moto di Villo (solo operazioni speciali, e nel poligono con l'interruttore): quando la Macchina viene distrutta in
+   un'operazione, al passo dopo Villo «si incazza» e compare in moto accanto al comando (o al centro della base se il
+   comando non c'è). È un mezzo eroe come la Macchina (hero: 'villo') con in più moto: true e progetto HERO.moto.design;
+   grado ed esperienza sono quelli di Villo. power: punti struttura e danno valgono power volte quelli della Macchina
+   dello stesso livello (cioè heroLevel() × power; corazza uguale); contro i suoi colpi i boss non riducono il danno
+   per HERO_POWER e i colpi dei boss su di lei non valgono HERO_POWER volte. speed: pixel al secondo.
+   MOTO_W «Sgasata» (aa 1): come i Bassi a palla esplode subito sul bersaglio con danno ad area, senza colpo grosso;
+   non serve contro i boss (non li prende di mira e non fa loro danno): i boss li finisce il cazzotto.
+   Cazzotto: quando la moto arriva a reach caselle dal bordo di un boss vivo (jump caselle se il boss vola o sta
+   sull'acqua; il boss immerso si aspetta che riemerga), Villo scende e per punch secondi resta ferma e invulnerabile;
+   alla fine il boss è distrutto del tutto (parti e scafo). Nelle operazioni, senza ordini del giocatore, la moto va
+   da sola a cercare il boss. Se la moto viene distrutta torna la Macchina dopo HERO.respawn; alla distruzione
+   successiva della Macchina torna la moto. */
+export const MOTO_W = {
+  key: 'MOTO', hero: true, moto: true, name: 'Sgasata', short: 'Sgasata', tier: 1, family: 'hero', dmg: 28, rof: 0.5, range: 7,
+  splash: 1.8, aa: 1, proj: 'bass', bigEvery: 0, cost: 0, req: null,
+};
+HERO.moto = {
+  name: 'Moto di Villo', label: 'Moto', design: { c: 'MOTO', p: 'W', w: 'MOTO' }, power: 1000, speed: 165,
+  size: [16, 7], rad: 8, weapon: MOTO_W, punch: 2.8, reach: 1, jump: 4,
+  rage: 'Villo si è incazzato! Arriva in moto alla base.',
+};
+Object.defineProperty(CHASSIS, 'MOTO', {
+  enumerable: false,
+  value: { hero: true, moto: true, name: HERO.moto.name, label: HERO.moto.label, tier: 1, hp: HERO.levels[0].hp, armor: HERO.levels[0].armor, cost: 0, wt: 1, size: HERO.moto.size, rad: HERO.moto.rad, req: null },
+});
+Object.defineProperty(WEAPONS, 'MOTO', { enumerable: false, value: MOTO_W });
 // Il progetto è quello della Macchina di Villo (o usa una sua parte): non si produce e non si salva tra i progetti.
 export const isHeroDesign = d => !!d && !!((CHASSIS[d.c] && CHASSIS[d.c].hero) || (WEAPONS[d.w] && WEAPONS[d.w].hero));
 
@@ -491,3 +518,206 @@ export const MISSION_BY = Object.fromEntries(MISSIONS.map(m => [m.id, m]));
 export function missionOf(m) { return typeof m === 'number' ? MISSIONS[m] : MISSION_BY[m]; }
 // Progetto di partenza dei nuovi giocatori (e della campagna).
 export const DEFAULT_DESIGNS = [{ c: 'L', p: 'W', w: 'MG' }];
+
+/* ---------- superboss delle operazioni speciali ----------
+   Ogni boss è un mezzo del Direttorio (kind 'unit', owner E) con boss: id (chiave di BOSSES) e progetto BOSS_DESIGN
+   (telaio CHASSIS.BOSS e arma WEAPONS.BOSS, voci non enumerabili: non si progettano). Regole in engine/boss.js.
+   name, nick (soprannome), m (nome maschile), size: ingombro in caselle [lungo, largo] (per il disegno), rad: raggio in
+   pixel per distanze e bersagli, hp e armor: lo scafo (la corazza vale anche per le parti), speed in pixel al secondo,
+   sight: vista in caselle, prop: propulsione (W/T: a terra, V: sull'acqua, AIR: in volo), worth: valore per l'IA.
+   wake (facoltativo): secondo di gioco in cui comincia a muoversi (prima, se viene colpito).
+   parts: parti con punti propri [{ id, kind, name, lx, ly, hp, w }]: lx, ly posizione nello scafo in pixel (x avanti,
+   y a destra; il treno usa invece la ferrovia), w arma della parte (facoltativa). arms: armi dello scafo [{ id, lx, ly, w }].
+   Regola delle parti: finché una parte è intera, ogni colpo al boss va alla parte intera più vicina a chi spara e lo
+   scafo non perde punti; distrutte tutte le parti, lo scafo è scoperto. La vita del boss (barra) è la somma dei punti
+   dello scafo e delle parti intere (bossLife).
+   phases: soglie della vita [{ at, act, text }]: sotto `at` il boss passa alla fase dopo ed esegue act: 'reinforce'
+   (n mezzi in rinforzo), 'rage' (speed e rof: moltiplicatori di velocità e di attesa tra i colpi), 'dive' (si immerge
+   per time secondi), 'nuke' (sgancia una bomba atomica).
+   Le armi dei boss hanno famiglia 'boss' (le ricerche di danno non contano) e la chiave di un'arma di WEAPONS (key) per
+   il disegno, i suoni e le regole all'impatto. */
+// Regole comuni dei boss. Macchina di Villo: contro i boss vale senza HERO_POWER (il suo danno ai boss è diviso per
+// HERO_POWER, il danno dei boss a lei è moltiplicato per HERO_POWER). nuke: frazione del danno della bomba atomica che
+// arriva a un boss (la radiazione non li tocca). air: fattore dei colpi delle armi senza aa sparati da un aereo contro un
+// boss in volo. far: gittata minima (caselle) delle armi a terra che colpiscono un boss «lontano» (far: true; li
+// colpiscono anche aerei e hovercraft).
+export const BOSS_RULES = { nuke: 0.25, air: 0.6, far: 7 };
+const bw = (k, o) => Object.assign({}, WEAPONS[k], { family: 'boss', cost: 0, req: null }, o);
+export const BOSSES = {
+  colosso: {
+    name: 'Il Colosso', nick: 'il martello del Direttorio', m: true, size: [3, 3], rad: 44, hp: 100000, armor: 8, speed: 14,
+    sight: 10, prop: 'T', worth: 1500, wake: 780,
+    intro: 'Un carro grande come una casa: abbatti le quattro torrette, poi lo scafo.',
+    exposed: 'Torrette del Colosso distrutte: lo scafo è scoperto!',
+    parts: [
+      { id: 'cannone-sx', kind: 'cannone', name: 'Cannone pesante sinistro', lx: 6, ly: -20, hp: 30000, w: bw('CN105', { dmg: 100, rof: 2.5, range: 7.5 }) },
+      { id: 'cannone-dx', kind: 'cannone', name: 'Cannone pesante destro', lx: 6, ly: 20, hp: 30000, w: bw('CN105', { dmg: 100, rof: 2.5, range: 7.5 }) },
+      { id: 'razzi', kind: 'razzi', name: 'Lanciarazzi', lx: -26, ly: 0, hp: 25000, w: bw('MRL', { dmg: 90, rof: 7, range: 9 }) },
+      { id: 'fiamma', kind: 'fiamma', name: 'Lanciafiamme', lx: 36, ly: 0, hp: 20000, w: bw('FL', { dmg: 15, rof: 0.4, range: 3, splash: 1 }) },
+    ],
+    arms: [],
+    phases: [
+      { at: 0.5, act: 'reinforce', n: 4, text: 'Il Colosso chiama rinforzi: mezzi nemici in arrivo!' },
+      { at: 0.2, act: 'rage', speed: 1.5, rof: 0.85, text: 'Il Colosso è allo stremo e accelera: fermalo!' },
+    ],
+  },
+  treno: {
+    name: 'Il Treno corazzato', nick: 'la Freccia nera di Latina Scalo', m: true, size: [2, 1], rad: 24, hp: 30000, armor: 8,
+    speed: 40, sight: 10, prop: 'T', worth: 1500, gap: 54, wait: 3,
+    intro: 'Locomotiva e cinque vagoni armati corrono sulla ferrovia: stacca i vagoni uno a uno, la locomotiva per ultima.',
+    exposed: 'Tutti i vagoni sono staccati: ora la locomotiva è scoperta!',
+    parts: [
+      { id: 'vagone-1', kind: 'mitraglie', name: 'Vagone mitraglieri', lx: 0, ly: 0, hp: 7500, w: bw('HMG', { dmg: 18, rof: 0.22, range: 6 }) },
+      { id: 'vagone-2', kind: 'artiglieria', name: 'Vagone obice', lx: 0, ly: 0, hp: 8500, w: bw('HW', { dmg: 130, rof: 6.5, range: 12, minRange: 3 }) },
+      { id: 'vagone-3', kind: 'contraerea', name: 'Vagone contraereo', lx: 0, ly: 0, hp: 7500, w: bw('AA', { dmg: 26, rof: 0.3, range: 8 }) },
+      { id: 'vagone-4', kind: 'artiglieria', name: 'Vagone obice', lx: 0, ly: 0, hp: 8500, w: bw('HW', { dmg: 130, rof: 6.5, range: 12, minRange: 3 }) },
+      { id: 'vagone-5', kind: 'mitraglie', name: 'Vagone mitraglieri', lx: 0, ly: 0, hp: 7500, w: bw('HMG', { dmg: 18, rof: 0.22, range: 6 }) },
+    ],
+    arms: [{ id: 'locomotiva', lx: 18, ly: 0, w: bw('CN75', { dmg: 90, rof: 2, range: 7 }) }],
+    phases: [
+      { at: 0.5, act: 'rage', speed: 1.5, rof: 0.8, text: 'Il Treno corazzato apre le valvole: corre più veloce!' },
+    ],
+  },
+  leviatano: {
+    name: 'Il Leviatano', nick: 'la fortezza delle acque nere', m: true, size: [3, 2], rad: 40, hp: 18000, armor: 7, speed: 30,
+    sight: 12, prop: 'V', worth: 1500, far: true,
+    intro: 'Un hovercraft-fortezza gira nel lago: lo raggiungono solo aerei, hovercraft e armi a lunga gittata.',
+    exposed: 'Le batterie del Leviatano tacciono: lo scafo è scoperto!',
+    parts: [
+      { id: 'batteria-prua', kind: 'batteria', name: 'Batteria di prua', lx: 24, ly: 0, hp: 8000, w: bw('HW', { dmg: 90, rof: 7, range: 9.5, minRange: 3, splash: 1.6 }) },
+      { id: 'batteria-poppa', kind: 'batteria', name: 'Batteria di poppa', lx: -24, ly: 0, hp: 8000, w: bw('HW', { dmg: 90, rof: 7, range: 9.5, minRange: 3, splash: 1.6 }) },
+      { id: 'contraerea', kind: 'contraerea', name: 'Contraerea', lx: 0, ly: -17, hp: 8000, w: bw('AA', { dmg: 26, rof: 0.3, range: 8 }) },
+      { id: 'cannone', kind: 'cannone', name: 'Cannone di murata', lx: 0, ly: 17, hp: 8000, w: bw('CN75', { dmg: 90, rof: 2, range: 6.5 }) },
+    ],
+    arms: [],
+    phases: [
+      { at: 0.5, act: 'dive', time: 10, text: 'Il Leviatano si immerge: riemergerà altrove nel lago!' },
+    ],
+  },
+  fortezza: {
+    name: 'La Fortezza ferrea', nick: 'il cuore d’acciaio del Direttorio', m: false, size: [4, 4], rad: 60, hp: 30000, armor: 10,
+    speed: 0, sight: 11, prop: 'T', worth: 1500, fixed: true, nukeFirst: 300, nukeEvery: 150,
+    intro: 'Una fortezza con lo scudo, alimentato da tre generatori: abbattili, poi colpisci il cuore.',
+    exposed: 'Generatori distrutti: lo scudo della Fortezza ferrea è giù!',
+    parts: [
+      { id: 'generatore-1', kind: 'generatore', name: 'Generatore ovest', lx: -88, ly: -56, hp: 9000 },
+      { id: 'generatore-2', kind: 'generatore', name: 'Generatore est', lx: 88, ly: -56, hp: 9000 },
+      { id: 'generatore-3', kind: 'generatore', name: 'Generatore sud', lx: 0, ly: 92, hp: 9000 },
+    ],
+    arms: [
+      { id: 'cannone', lx: 0, ly: -20, w: bw('CN105', { dmg: 80, rof: 2.5, range: 8 }) },
+      { id: 'obice', lx: -16, ly: 12, w: bw('HW', { dmg: 70, rof: 8, range: 12, minRange: 3.5 }) },
+      { id: 'mitragliera', lx: 18, ly: 16, w: bw('HMG', { dmg: 13, rof: 0.22, range: 6.5 }) },
+    ],
+    phases: [
+      { at: 0.35, act: 'rage', rof: 0.7, nuke: 0.6, text: 'La Fortezza ferrea è allo stremo: spara a raffica e accelera il lancio dei bombardieri!' },
+    ],
+  },
+  avvoltoio: {
+    name: 'L’Avvoltoio', nick: 'la cannoniera dalle ali nere', m: true, size: [3, 3], rad: 42, hp: 130000, armor: 6, speed: 40,
+    sight: 10, prop: 'AIR', worth: 1500, wake: 780,
+    // bombardamento a tappeto: ogni `every` secondi sopra un bersaglio, n bombe in fila ogni `step` pixel, una ogni
+    // `gap` secondi a partire da `delay`; danno dmg con area splash (caselle).
+    bomb: { every: 20, n: 6, step: 30, dmg: 120, splash: 1.4, delay: 0.5, gap: 0.22 },
+    intro: 'Una cannoniera volante gigante: la colpiscono solo la contraerea, le armi che sparano agli aerei, gli aerei e la Macchina di Villo.',
+    exposed: 'Motori e mitragliere dell’Avvoltoio a terra: lo scafo è scoperto!',
+    parts: [
+      { id: 'motore-sx', kind: 'motore', name: 'Motore sinistro', lx: -6, ly: -34, hp: 20000 },
+      { id: 'motore-dx', kind: 'motore', name: 'Motore destro', lx: -6, ly: 34, hp: 20000 },
+      { id: 'mitragliera-sx', kind: 'mitragliera', name: 'Mitragliera sinistra', lx: 22, ly: -14, hp: 18000, w: bw('HMG', { dmg: 14, rof: 0.25, range: 6, aa: 1 }) },
+      { id: 'mitragliera-dx', kind: 'mitragliera', name: 'Mitragliera destra', lx: 22, ly: 14, hp: 18000, w: bw('HMG', { dmg: 14, rof: 0.25, range: 6, aa: 1 }) },
+    ],
+    arms: [],
+    phases: [
+      { at: 0.5, act: 'rage', speed: 1.3, rof: 0.75, text: 'L’Avvoltoio è ferito e diventa più rabbioso!' },
+      { at: 0.25, act: 'nuke', text: 'L’Avvoltoio sgancia una bomba atomica!' },
+    ],
+  },
+};
+// Progetto dei boss: parti non enumerabili, come quelle della Macchina di Villo e del bombardiere.
+export const BOSS_DESIGN = { c: 'BOSS', w: 'BOSS' };
+Object.defineProperty(CHASSIS, 'BOSS', {
+  enumerable: false,
+  value: { boss: true, name: 'Superboss', label: 'Boss', tier: 4, hp: 10000, armor: 8, cost: 0, wt: 4, size: [96, 96], rad: 44, req: null },
+});
+Object.defineProperty(WEAPONS, 'BOSS', {
+  enumerable: false,
+  value: { key: 'BOSS', boss: true, name: 'Armi del boss', short: 'Boss', tier: 4, family: 'boss', dmg: 0, rof: 1, range: 0, splash: 0, proj: 'none', cost: 0, req: null },
+});
+export const isBossDesign = d => !!d && !!((CHASSIS[d.c] && CHASSIS[d.c].boss) || (WEAPONS[d.w] && WEAPONS[d.w].boss));
+
+/* ---------- operazioni speciali ----------
+   Partite sciolte con un superboss, giocabili in qualsiasi ordine (newGame(diff, seed, { operation: id }); il seme
+   passato si ignora: la mappa è sempre quella di `seed`). Campi come le missioni (MISSIONS): map è l'id di una mappa
+   disegnata (stringa) oppure i ritocchi della valle generata (oggetto, come MISSIONS[].map); weather, night, maxTier;
+   player: gasolio, genieri, mezzi, edifici già pronti, ricerche (tech) e progetti (designs) di partenza; enemy: come in
+   missione (air: usa aerei e bomba atomica); boss: chiave di BOSSES. In ogni operazione c'è la Macchina di Villo al
+   livello OPERATION_HERO_LEVEL. Si vince distruggendo il boss; si perde come in missione (comando, fabbriche e genieri
+   distrutti). */
+export const OPERATION_HERO_LEVEL = 6;
+// Durata in minuti a parole per i briefing, ricavata dai dati (così testo e regole non divergono).
+const NUM_IT = ['zero', 'un', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci', 'undici', 'dodici',
+  'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove', 'venti'];
+const minutesIt = sec => { const m = Math.max(1, Math.round(sec / 60)); return (NUM_IT[m] || String(m)) + (m === 1 ? ' minuto' : ' minuti'); };
+const HAT = { c: 'H', p: 'T', w: 'AT' }, HRK = { c: 'H', p: 'T', w: 'RK' }, MFL = { c: 'M', p: 'HT', w: 'FL' }, MRP = { c: 'M', p: 'HT', w: 'RP' };
+const MAA = { c: 'M', p: 'HT', w: 'AA' }, MVRK = { c: 'M', p: 'V', w: 'RK' }, HVCN = { c: 'H', p: 'V', w: 'CN75' }, HMO = { c: 'H', p: 'T', w: 'MO' };
+export const OPERATIONS = [
+  {
+    id: 'ferro-sul-serra', name: 'Ferro sul Serra', seed: 1501, map: {}, weather: 'clear', night: false, maxTier: 3, boss: 'colosso',
+    brief: 'Novembre 1989. Dalle officine del Direttorio è uscito il Colosso, un carro grande come una casa con quattro torrette. ' +
+      'Fra ' + minutesIt(BOSSES.colosso.wake) + ' si metterà in marcia verso la tua base, e niente di quello che hai oggi lo ferma. ' +
+      'Prepara l’esercito, abbatti le torrette una per una e poi sfonda lo scafo.',
+    player: { res: 1500, builders: 3, units: [MCN, MCN, MCN, MHMG, MHMG], structs: ['factory', 'lab'], tech: ET(12), designs: [MCN, MHMG, MFL, MRP] },
+    enemy: {
+      tech: ET(12), maxTier: 3, inc: 0.8, build: true, waves: 'base', first: 400, gap: 170, w0: 4, wmax: 10, factories: 2, keep: 0.3,
+      bases: [{ hq: 1, factory: 1, lab: 1, towers: 4, pumps: 2, builders: 2, units: [MCN, MCN, MHMG] }],
+    },
+  },
+  {
+    id: 'binario-morto', name: 'Binario morto', seed: 2602, map: 'latina', weather: 'clear', night: false, maxTier: 4, boss: 'treno',
+    brief: 'Il Direttorio ha blindato un treno e lo fa correre avanti e indietro sulla ferrovia di Latina Scalo. ' +
+      'Le sue artiglierie tengono sotto tiro mezza pianura e i vagoni si coprono a vicenda. ' +
+      'Risali dal lido, stacca i vagoni uno a uno e lascia la locomotiva su un binario morto.',
+    player: { res: 1800, builders: 3, units: [HCN, HCN, MCN, MCN, MHMG, MHMG], structs: ['factory', 'lab'], tech: ET(20), designs: [HCN, MHMG, HAT, HRK] },
+    enemy: {
+      tech: ET(20), maxTier: 4, inc: 1.0, build: true, waves: 'base', first: 360, gap: 150, w0: 5, wmax: 14, factories: 2, keep: 0.4,
+      bases: [{ hq: 1, factory: 1, lab: 1, towers: 3, bunkers: 1, pumps: 3, builders: 2, units: [HCN, MCN, MHMG] }],
+    },
+  },
+  {
+    id: 'acque-nere', name: 'Acque nere', seed: 5564, map: { lake: true }, weather: 'rain', night: false, maxTier: 4, boss: 'leviatano',
+    brief: 'Nel lago della diga gira il Leviatano, un hovercraft-fortezza che bombarda ogni riva a tiro dei suoi obici. ' +
+      'Da terra lo raggiungono solo le armi a lunga gittata; per il resto servono hovercraft e aerei. ' +
+      'Quando è ferito si immerge e riemerge dove non te lo aspetti: non dargli tregua.',
+    player: { res: 1800, builders: 3, units: [HCN, MCN, MCN, MHMG, MVRK, MVRK], structs: ['factory', 'lab'], tech: ET(23).concat(['prV']), designs: [MVRK, HVCN, HCN, HMO] },
+    enemy: {
+      tech: ET(20), maxTier: 4, inc: 1.0, build: true, waves: 'base', first: 360, gap: 150, w0: 5, wmax: 14, factories: 2, keep: 0.4,
+      bases: [{ hq: 1, factory: 1, lab: 1, towers: 4, bunkers: 1, pumps: 3, builders: 2, units: [HCN, MCN, MHMG] }],
+    },
+  },
+  {
+    id: 'cuore-d-acciaio', name: 'Il cuore d’acciaio', seed: 4703, map: {}, weather: 'clear', night: true, maxTier: 4, boss: 'fortezza',
+    brief: 'Di notte, davanti alla base del Direttorio, si accendono le luci della Fortezza ferrea. ' +
+      'Uno scudo la protegge finché girano i suoi tre generatori, e ogni due minuti e mezzo dal suo cortile decolla un bombardiere atomico. ' +
+      'Tieni pronta la contraerea, abbatti i generatori e spegni il cuore d’acciaio.',
+    player: { res: 2500, builders: 3, units: [HCN, HCN, MCN, MCN, MHMG, MAA], structs: ['factory', 'factory', 'lab', 'aatower', 'aatower', 'aatower', 'aatower', 'tower', 'tower'], tech: ET(23).concat(['wAA']), designs: [HCN, MHMG, HAT, MAA] },
+    enemy: {
+      tech: ET(26), maxTier: 4, inc: 0.75, build: true, waves: 'base', first: 420, gap: 170, w0: 5, wmax: 10, factories: 2, keep: 0.4, air: true,
+      bases: [{ hq: 1, factory: 1, lab: 1, towers: 2, pumps: 3, builders: 2, units: [HCN, MCN, MHMG] }],
+    },
+  },
+  {
+    id: 'ali-nere', name: 'Ali nere', seed: 5809, map: {}, weather: 'fog', night: false, maxTier: 4, boss: 'avvoltoio',
+    brief: 'Nella nebbia si sente un rombo di motori: è l’Avvoltoio, la cannoniera volante del Direttorio. ' +
+      'Bombarda a tappeto tutto quello che trova e, se lo ferisci a morte, sgancia l’atomica. ' +
+      'Cannoni e mortai non lo toccano: servono contraerea, razzi, aerei e la Macchina di Villo.',
+    player: { res: 2000, builders: 3, units: [HCN, MCN, MCN, MHMG, MAA, MAA], structs: ['factory', 'lab', 'aatower', 'aatower'], tech: ET(23).concat(['wAA']), designs: [MAA, HRK, HCN, MHMG] },
+    enemy: {
+      tech: ET(26), maxTier: 4, inc: 1.0, build: true, waves: 'base', first: 360, gap: 150, w0: 5, wmax: 14, factories: 2, keep: 0.4, air: true,
+      bases: [{ hq: 1, factory: 1, lab: 1, towers: 4, bunkers: 1, pumps: 3, builders: 2, units: [HCN, MCN, MHMG] }],
+    },
+  },
+];
+export const OPERATION_BY = Object.fromEntries(OPERATIONS.map(o => [o.id, o]));
+// Operazione da indice (0–4) o da id; undefined se non esiste.
+export function operationOf(o) { return typeof o === 'number' ? OPERATIONS[o] : OPERATION_BY[o]; }

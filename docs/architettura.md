@@ -40,6 +40,8 @@ Codice JavaScript puro (moduli ES), senza DOM: gira nel browser e in Node. Si im
 | `campaign.js` | funzioni pure della campagna: `newCampaign`, `startMission`, `finishMission`, `campaignSummary`, `normalizeCampaign` |
 | `nuke.js` | bomba atomica: volo del bombardiere strategico, sgancio, caduta, esplosione, zona radioattiva, uscita dopo lo sgancio (`nukeTick`) |
 | `sandbox.js` | poligono di prova: base già montata, tutto sbloccato, costi e tempi zero, nemici a comando (`sandboxSpawn`), comportamenti «Fermi», «Difendono», «Attaccano» (`sandboxAi`, nemici ancorati aggirati con `sbAvoid`), interruttori (`sandboxSet`), `sandboxClear`, misure per progetto (`S.sandbox.stats`, `dps10`, `sandboxResetStats`) |
+| `operation.js` | operazioni speciali: preparazione della partita da `OPERATIONS` (`setupOperation`), stato delle operazioni del giocatore (`normalizeOps`, `finishOperation`: 5 voci `{ done, best }`) |
+| `boss.js` | superboss: comparsa (`spawnBoss`), comportamento e fasi (`bossTick`), danno alle parti e allo scafo (`bossDamage`, regole `BOSS_RULES`), scudo, `bossLife`, sconfitta (`bossDown`); Moto di Villo e cazzotto (`motoTick`, `punchReach`, `punchGap`) |
 | `ai.js` | IA (per entrambi i lati, `aiTick(owner)`; il giocatore solo in autoplay per le simulazioni). Per il Direttorio Ferreo: pompe, edifici, ricerca, produzione, difesa, ondate; sceglie solo posti raggiungibili e smonta i cantieri bloccati da più di `AI_STALL` secondi |
 
 ### Livelli tecnologici e ricerche
@@ -62,7 +64,9 @@ riparazione (`heal`: cura il mezzo alleato più danneggiato entro 3 caselle, non
 `timers`, `phase` (`play`, `won`, `lost`). Terreno, giacimenti e occupazione si ricalcolano dal seme.
 `S.ai.skip` elenca i giacimenti che l'IA ha scartato perché irraggiungibili; i campi numerici `aiA`…`aiT` sugli
 edifici incompiuti dell'IA servono a riconoscere i cantieri fermi. Il salvataggio (`serialize`) include anche i
-proiettili in volo, che `loadState` rimette nell'array `proj`. Solo nel poligono c'è anche `sandbox`.
+proiettili in volo, che `loadState` rimette nell'array `proj`. Solo nel poligono c'è anche `sandbox`; solo nelle operazioni c'è `operation`. Il
+salvataggio porta anche la visibilità dei due lati (`vis`, `visE`, stringhe esadecimali di 1024 caratteri), così una
+partita ricaricata prosegue identica.
 
 ### Eventi verso il client
 
@@ -80,6 +84,9 @@ proiettili in volo, che `loadState` rimette nell'array `proj`. Solo nel poligono
 | `end` | `{won, reason}` (`objective`, `destroyed`, `time`) | fine partita o missione |
 | `objective` | `{type, progress, target, text, done}` | avanzamento dell'obiettivo di missione (al massimo 2 al secondo) |
 | `nuke` | `{state, owner, x, y, t}` con `state` tra `launch` (anche `id`), `drop` (anche `impact`), `boom` (anche `r`), `fallout_end` | bomba atomica: allarmi, conto alla rovescia, effetto |
+
+| `boss` | `{id, eid, state, phase, x, y}` con `state` tra `intro`, `phase`, `part`, `shield`, `down` (con `by: 'punch'` se l'ha finito il cazzotto) | barra del boss, intro, sequenze di morte |
+| `hero` | `{state, x, y}`: `down` (anche `moto: true` se era la moto), `back`, `moto` (la moto arriva), `punch` (anche `boss` e `t`) | pulsante «Villo», arrivo della moto, cazzotto |
 
 Dalla fase aerei: `fx hit` porta `flak` per i colpi di contraerea e `fx boom` porta `air` per i mezzi in volo.
 
@@ -103,7 +110,7 @@ Dalla fase aerei: `fx hit` porta `flak` per i colpi di contraerea e `fx boom` po
 | `effects.js` | effetti: esplosioni a fasi (lampo, palla di fuoco, onda d'urto, detriti, fungo, cratere), scintille, torretta sbalzata, crollo degli edifici a fasi |
 | `input.js` | selezione, ordini, scorciatoie; su touch un dito scorre la mappa con inerzia, due dita zoomano, tocco con aggancio, doppio tocco, tocco lungo con riquadro; squadre 1–4 condivise con Ctrl+1–9 |
 | `ui.js` | pannello (Costruisci, Produzione, Ricerca, Progetta), avvisi, barra |
-| `screens.js` | menu principale (Campagna, Schermaglia, Poligono di prova), elenco missioni, briefing, indicatore dell'obiettivo, rapporti di fine missione e di schermaglia, schermata finale, conferma d'uscita |
+| `screens.js` | menu principale (Campagna, Schermaglia, Operazioni speciali, Poligono di prova), elenco missioni, briefing, indicatore dell'obiettivo, rapporti di fine missione e di schermaglia, schermata finale, conferma d'uscita |
 | `campaign.js` | salvataggio della campagna sul dispositivo (`localStorage`, chiave `wz.campagna`) |
 | `audio.js` | suoni sintetizzati con Web Audio, posizionati rispetto alla visuale, con limite di voci; volume e acceso/spento salvati sul dispositivo |
 | `music.js` | colonna sonora originale generata in tempo reale: strati calma, tensione e battaglia sullo stesso orologio e sulla stessa armonia, con dissolvenze guidate dall'intensità dei combattimenti; temi del menu, vittoria, sconfitta e cambio di fase; un profilo per ogni missione della campagna (`musicMission(id, fase)`: tonalità, tempo, variante del tema, strumenti), frase «Valle liberata» alla fine della campagna; scala di epicità 1–8 per missione (`epic`, strati che si sommano gradino per gradino), motivo della Brigata (`BRIGATA`) che si completa lungo la campagna e culmine a orchestra piena dal gradino 6 negli scontri più intensi, entro un limite di voci (`MUSIC_LIMITS`); volume e acceso/spento salvati sul dispositivo |
@@ -111,7 +118,7 @@ Dalla fase aerei: `fx hit` porta `flak` per i colpi di contraerea e `fx boom` po
 | `weather.js` | meteo, solo aspetto: pioggia (terreno lucido, pozzanghere, gocce, schizzi, lampo e tuono) e nebbia (velo e banchi), con passaggio graduale al cambio; segue i livelli di qualità e «riduci movimento» |
 | `livery.js` | livree dei veterani sempre più vistose per grado (Esperto, Veterano, Asso), dipinte sopra la sagoma di serie per ogni progetto, nello stile di ciascun lato |
 | `veterans.js` | nomi dei gradi, soprannomi degli assi del giocatore (solo client), lampo e suono della promozione (evento `rank`), pulsante e conto alla rovescia della Macchina di Villo (evento `hero`) |
-| `hero.js` | la Macchina di Villo (solo campagna): berlina grigia disegnata da zero, livree per grado, bagagliaio con l'impianto stereo e colpi «Bassi a palla» (onde sonore ed esplosione speciale, colpo grosso con lampo) |
+| `hero.js` | la Macchina di Villo (campagna e operazioni): berlina grigia disegnata da zero, livree per grado, bagagliaio con l'impianto stereo e colpi «Bassi a palla» (onde sonore ed esplosione speciale, colpo grosso con lampo) |
 | `dims.js` | ingombro disegnato dei mezzi (genieri, Macchina di Villo, telai) per scarichi, fari, relitti, impronte e neon |
 | `latina.js` | testi con un sorriso nella sola schermaglia su Latina: rapporto finale (uno di tre a caso per partita), battute brevi in partita nate da eventi esistenti (strade, ponti, mezzi distrutti in città, prima pompa, prima fabbrica nemica), al massimo una ogni 90 s e una volta ciascuna; nota sulle buche nel menu |
 | `prefs.js` | scelte ricordate sul dispositivo: mappa della schermaglia (`wz.mappa`), nomi dei luoghi (`wz.luoghi`) e scossa dello schermo (`wz.scossa`) |
@@ -119,6 +126,10 @@ Dalla fase aerei: `fx hit` porta `flak` per i colpi di contraerea e `fx boom` po
 | `alerts.js` | posizione degli avvisi toccabili, pulsante «Allarme» (ultimi scontri), frecce ai bordi per gli scontri fuori visuale |
 | `quality.js` | qualità degli effetti a quattro livelli (alta, media, bassa, minima) e «auto» adattiva: misura il tempo per fotogramma e regola particelle, animazioni, luce e risoluzione della tela; con più di 120 mezzi «auto» parte da «bassa» e può scendere a «minima», che costa quanto la «bassa» di prima; scelta «Effetti» salvata sul dispositivo |
 | `air.js` | elicotteri visti dall'alto (rotori, ombra a terra secondo la quota, flusso dei rotori, luci di navigazione, rottami che cadono), bombardiere strategico, scoppi di flak |
+| `boss-art.js` | disegno dei cinque superboss (Colosso, Treno, Leviatano, Fortezza, Avvoltoio) con parti, danni e scudo |
+| `boss.js` | barra del boss, intro con zoom, sequenze di morte con rallentatore, finale del cazzotto diverso per ogni boss (`bossPunch`), visuale che segue il pezzo che vola |
+| `operations.js` | elenco delle operazioni speciali, briefing, rapporto e record (`wz.operazioni` sul dispositivo) |
+| `moto.js` | Moto di Villo: disegno originale con livree per grado, arrivo con scritta «VILLO SI È INCAZZATO», colpi «Sgasata», cazzotto a fasi (frenata, scende, scatto, carica, impatto, torna, risale) con lampo, zoom e rallentatore dei soli effetti; senza lampo, scossa e zoom con «riduci movimento» |
 | `nuke.js` | esplosione atomica a fasi (lampo, palla di fuoco, onda d'urto che piega e brucia gli alberi, fungo, cenere, cratere, zona radioattiva), luce, suono, scossa e musica abbassata; rispetta qualità e «riduci movimento» |
 | `sgancia.js` | ordine «Sgancia» (pulsante, scheda del bombardiere, tasto B): mira con clic o con mirino e ✓/✕ su telefono, cerchi di 7 e 4 caselle, avviso «Colpirai anche i tuoi» |
 | `poligono.js` | poligono di prova: scheda «Nemici» (progetti pronti o parti a scelta, quantità, grado, edifici), piazzamento con clic ripetuti o mirino ✓/✕, interruttori «Poligono», riquadro «Misure» aggiornato 3 volte al secondo, avvisi spostati accanto o sotto i riquadri aperti, avvio `startSandbox` |
@@ -188,6 +199,27 @@ mezzi ne evitano le caselle (`findPath` con `avoid`). Le misure usano `statKey(e
 `'geniere'`, il tipo dell'edificio o `NUKE_KEY` per la bomba. Il client ripristina anche un poligono salvato; se un
 salvataggio non si riprende lo dice in console e con l'avviso «Salvataggio non ripreso».
 
+## Operazioni speciali e superboss
+
+Cinque partite sciolte (`OPERATIONS` in `engine/data.js`), ognuna con un superboss (`BOSSES`): «Ferro sul Serra»
+(il Colosso), «Binario morto» su Latina (il Treno, sui binari `rail`), «Acque nere» (il Leviatano nel lago), «Il
+cuore d'acciaio» di notte (la Fortezza con tre generatori dello scudo e il bombardiere), «Ali nere» nella nebbia
+(l'Avvoltoio in volo). `newGame(diff, seed, { operation })` ignora il seme e usa mappa, meteo, livello massimo e
+nemico dell'operazione; aerei e bomba nemici solo nelle ultime due. Obiettivo `type: 'boss'`.
+
+- **Boss**: mezzo del Direttorio con `boss` (chiave di `BOSSES`), parti con punti propri (finché una parte è intera i
+  colpi vanno alla parte più vicina), fasi, scudo (`shield` 0–1), `intro` e `awake`. Dopo l'intro è sempre visibile.
+  `BOSS_RULES`: la bomba atomica fa il 25% e la radioattività non lo tocca; il Leviatano lo colpiscono solo armi con
+  gittata ≥ 7, aerei e mezzi a cuscino d'aria.
+- **Villo nelle operazioni**: sempre presente, livello `OPERATION_HERO_LEVEL` (6); contro i boss la Macchina fa danno
+  ÷100 e ne subisce ×100.
+- **Moto di Villo** (solo operazioni, e nel poligono con `sandboxSet({ moto })`): quando la Macchina viene distrutta,
+  al passo dopo compare la moto accanto al comando (`hero: 'villo'`, `moto: true`, `HERO.moto`): punti e danno ×1000
+  rispetto alla Macchina dello stesso livello, velocità 165. La «Sgasata» non colpisce i boss; senza ordini la moto
+  va da sola verso il boss. A portata (`HERO.moto.reach`, o `jump` se il boss vola o sta in acqua) parte il cazzotto
+  (`u.punch`): 2,8 s ferma e invulnerabile, poi il boss è distrutto del tutto. Distrutta la moto, torna la Macchina
+  dopo `HERO.respawn`; alla distruzione successiva torna la moto.
+
 ## Campagna
 
 `MISSIONS` in `engine/data.js` descrive le 8 missioni (briefing, obiettivo, livello massimo, seme e ritocchi della
@@ -229,7 +261,7 @@ negli asset (file generato, ignorato da git), lancia `./gradlew assembleDebug` e
 
 - `npm test`: test del motore in Node (`engine/test/`).
 - `npm run e2e`: build, poi prova nel browser su computer, telefono verticale e telefono orizzontale
-  (`tests/e2e/smoke.mjs`, che comprende anche `aerei.mjs`, `poligono.mjs` e, per ultima, `prova.mjs`, che prova la versione di
+  (`tests/e2e/smoke.mjs`, che comprende anche `aerei.mjs`, `poligono.mjs`, `operazioni.mjs` e, per ultima, `prova.mjs`, che prova la versione di
   prova e poi ricostruisce `dist/`), con screenshot in `tests/e2e/out/`. `E2E_PROFILE=<nome>` prova un solo profilo.
 - `node tests/android/verify-apk.mjs`: dopo `npm run android`, controlla pacchetto, versioni SDK, permessi,
   orientamento, firma e che l'asset dell'APK sia identico a `dist/index.html`.

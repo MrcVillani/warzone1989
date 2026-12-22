@@ -14,6 +14,8 @@ import { mapPref, setMapPref, mapInfo, weatherPref, setWeatherPref, WEATHER_PREF
 import { weatherName } from './weather.js';
 import { isLatina, latinaEnd, LATINA_NOTE } from './latina.js';
 import { startSandbox, hasSandbox } from './poligono.js';
+import { operations, hasOperations, opIndex, getOps, opsDiff, setOpsDiff, winOperation, beginOperation, opTime } from './operations.js';
+import { bossDef, bossList, artKey, drawBossIcon, resetBoss } from './boss.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -50,12 +52,12 @@ export function showStart() {
   const next = sum.next != null ? sum.missions[sum.next] : null;
   const campLabel = sum.finished ? 'Rigioca le missioni' : sum.completed === 0 && sum.next === 0 ? 'Inizia la campagna' : `Riprendi: missione ${sum.next + 1} · ${esc(next.name)}`;
   const campInfo = sum.finished ? 'Campagna conclusa: la valle è libera.' : sum.completed ? `${sum.completed}/${sum.total} missioni vinte · ${plural(sum.techCount, 'ricerca', 'ricerche')} · ${plural(sum.designCount, 'progetto', 'progetti')}` : `${sum.total} missioni, dalla testa di ponte all’assalto finale.`;
-  const mp = mapInfo(mapPref());
-  const o = open('start', `<div class="card menu" role="dialog" aria-labelledby="ovt">
+  const mp = mapInfo(mapPref()), ops = hasOperations();
+  const o = open('start', `<div class="card menu${ops ? ' wide' : ''}" role="dialog" aria-labelledby="ovt">
     <p class="eyebrow">Ottobre 1989 · Valle del Serra</p>
     <h1 class="title" id="ovt">WARZONE <span>1989</span></h1>
     <p class="brief">Il Direttorio Ferreo punta ai giacimenti di gasolio della valle. Al comando della Brigata Aurora metti in funzione le pompe, ricerca nuove tecnologie, progetta i tuoi mezzi e respingi il nemico.</p>
-    <div class="modes">
+    <div class="modes${ops ? ' m3' : ''}">
       <section class="mode" aria-labelledby="mCamp">
         <p class="mk">Campagna</p>
         <h2 class="mt" id="mCamp">Operazione Valle Grigia</h2>
@@ -73,7 +75,7 @@ export function showStart() {
         <div class="diff"><span class="lbl">Avversario</span>${diffChips('diff', ui.diff)}</div>
         ${mp.id === 'casuale' ? `<p class="mp">Carta operativa n. ${S.seed % 10000}</p>` : '<p class="mp credit">Ispirata alla geografia della città; disegnata a mano.</p>'}
         <div class="mact"><button class="primary" id="ovStart">Inizia la schermaglia</button>${mp.id === 'casuale' ? '<button class="btn" id="ovMap">Cambia carta</button>' : ''}</div>
-      </section>
+      </section>${ops ? opsMode() : ''}
     </div>
     ${hasSandbox() ? `<section class="mode poly" aria-labelledby="mPoly">
       <div class="ptext"><p class="mk">Poligono di prova</p><h2 class="mt" id="mPoly">Prova i mezzi</h2>
@@ -104,6 +106,8 @@ export function showStart() {
   });
   on('ovCamp', () => { if (sum.finished) showCampaign(); else showBrief(sum.next); });
   on('ovMissions', () => showCampaign());
+  on('ovOps', () => showOps());
+  o.querySelectorAll('canvas[data-boss]').forEach(paintBoss);
   on('ovHelp', () => showHelp(showStart));
   $('ovCamp').focus();
 }
@@ -204,6 +208,7 @@ function guessReason(won) {
 export function showEnd(won, reason) {
   if (S && S.sandbox) return; // il poligono non ha vittoria né sconfitta
   reason = reason || guessReason(won);
+  if (S.operation) return showOpEnd(won, reason);
   const i = missionIndex();
   if (i < 0) return showSkirmishEnd(won);
   const M = MISSIONS[i], st = S.stats, last = i === MISSIONS.length - 1;
@@ -255,6 +260,123 @@ function showSkirmishEnd(won) {
 }
 function lookAtMap() { const o = ov(); o.hidden = true; o.innerHTML = ''; ui.overlay = 'ended'; }
 
+/* ---------- operazioni speciali ---------- */
+// Mappa dell'operazione in parole: mappe disegnate per nome, lago della diga, valle generata.
+function opMap(o) {
+  const m = String(o.map || '');
+  if (m && m !== 'casuale' && MAPS.some(x => x.id === m)) return mapInfo(m).name;
+  if (/lag|dig|lake|dam/i.test(m)) return 'Lago della diga';
+  return 'Valle generata';
+}
+const opBoss = o => { const id = o.boss && typeof o.boss === 'object' ? o.boss.id : o.boss, d = bossDef(id) || {}, key = artKey(id, d.name), b = bossList().find(x => x.id === id); return { id, key, name: (b && b.name) || d.name || '', nick: (b && b.nick) || '' }; };
+const opWx = o => [o.night ? 'notte' : '', o.weather === 'rain' || o.weather === 'fog' ? weatherName(o.weather).toLowerCase() : ''].filter(Boolean).join(', ');
+const bossCanvas = (key, w, h) => `<canvas class="bsil" width="${w}" height="${h}" data-boss="${key}" aria-hidden="true"></canvas>`;
+const tok = (n, d) => (getComputedStyle(document.documentElement).getPropertyValue(n) || '').trim() || d;
+function paintBoss(c) { const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); try { drawBossIcon(g, c.dataset.boss, c.width, c.height, c.dataset.col || tok('--boss', '#e0453a')); } catch (e) { /* sagoma non disegnabile */ } }
+function opsMode() {
+  const list = operations(), ops = getOps(), won = list.filter(o => ops[o.id] && ops[o.id].done).length;
+  return `<section class="mode ops" aria-labelledby="mOps">
+        <p class="mk">Operazioni speciali</p>
+        <h2 class="mt" id="mOps">Caccia ai superboss</h2>
+        <div class="opsil" aria-hidden="true">${list.slice(0, 5).map(o => bossCanvas(opBoss(o).key, 72, 40)).join('')}</div>
+        <p class="md">${list.length} operazioni sciolte, in qualsiasi ordine. In ognuna un superboss del Direttorio e la Macchina di Villo.</p>
+        <div class="meter" aria-hidden="true"><i style="width:${(won / Math.max(1, list.length) * 100).toFixed(1)}%"></i></div>
+        <p class="mp">${won ? `${won}/${list.length} operazioni vinte` : 'Nessuna operazione vinta'}</p>
+        <div class="mact"><button class="primary" id="ovOps">Scegli l’operazione</button></div>
+      </section>`;
+}
+export function showOps() {
+  const list = operations(), ops = getOps(), cd = opsDiff();
+  $('objective').hidden = true;
+  const won = list.filter(o => ops[o.id] && ops[o.id].done).length;
+  const folders = list.map((o, i) => {
+    const r = ops[o.id] || {}, b = opBoss(o), wx = opWx(o);
+    const stl = r.done ? `Vinta${r.best != null ? ` · miglior tempo ${fmtTime(r.best)}` : ''}` : 'Da giocare';
+    return `<li><button class="folder op ${r.done ? 'done' : 'open'}" data-op="${esc(o.id)}" aria-label="Operazione ${i + 1}: ${esc(o.name)}. Superboss: ${esc(b.name)}. ${esc(stl)}.">
+      <span class="fn">${num(i)}</span><span class="fname">${esc(o.name)}</span><span class="ftier">${esc(opMap(o))}${wx ? ` · ${esc(wx)}` : ''}</span>
+      <span class="fboss">${bossCanvas(b.key, 120, 56)}<span><b>${esc(b.name)}</b>${b.nick ? `<small>«${esc(b.nick)}»</small>` : ''}</span></span>
+      <span class="fst">${esc(stl)}</span></button></li>`;
+  }).join('');
+  const o = open('ops', `<div class="card wide" role="dialog" aria-labelledby="ovt">
+    <p class="eyebrow">Operazioni speciali · Direttorio Ferreo · superboss</p>
+    <h2 class="title t2" id="ovt">Operazioni <span>speciali</span></h2>
+    <div class="cstat"><div><b>${won}/${list.length}</b><span>Operazioni vinte</span></div><div><b>${list.length}</b><span>Superboss</span></div><div><b>Villo</b><span>Sempre con te</span></div></div>
+    <div class="diff"><span class="lbl">Avversario</span>${diffChips('odiff', cd)}</div>
+    <ol class="folders ops">${folders}</ol>
+    <div class="actions"><button class="btn" id="ovBack">Menu</button></div>
+  </div>`);
+  o.querySelectorAll('canvas[data-boss]').forEach(paintBoss);
+  bindChips(o, 'odiff', d => setOpsDiff(d));
+  o.querySelectorAll('[data-op]').forEach(b => b.addEventListener('click', () => showOpBrief(b.dataset.op)));
+  on('ovBack', () => { startGame(ui.diff, randomSeed()); showStart(); });
+  const f = o.querySelector('.folder.open') || o.querySelector('.folder') || $('ovBack'); if (f) f.focus();
+}
+// Prepara l'operazione sotto il briefing (stessa partita che si giocherà).
+function prepOp(id) {
+  if (!beginOperation(id)) return false;
+  resetClient(); resetBoss(); ui.techBefore = []; resetObjectiveHud();
+  return true;
+}
+export function showOpBrief(id) {
+  const list = operations(), i = opIndex(id), O = list[i];
+  if (!O || !prepOp(id)) { toast('Operazione non disponibile in questa versione.', 'warn'); showOps(); return; }
+  const r = getOps()[id] || {}, b = opBoss(O), wx = opWx(O), cd = opsDiff();
+  const tiers = O.maxTier ? `${TIERS.slice(0, O.maxTier).join(', ')}` : TIERS.join(', ');
+  const o = open('opbrief', `<div class="card wide" role="dialog" aria-labelledby="ovt">
+    <p class="eyebrow">Operazione speciale ${i + 1} di ${list.length}${r.done ? ` · già vinta${r.best != null ? `, miglior tempo ${fmtTime(r.best)}` : ''}` : ''}</p>
+    <h2 class="title t2" id="ovt"><span>${num(i)}</span> ${esc(O.name)}</h2>
+    <div class="bgrid">
+      <figure class="bmap"><canvas id="briefMap" width="256" height="256" aria-label="Carta dell’operazione"></canvas>
+        <figcaption><i class="lg p"></i>Brigata Aurora <i class="lg e"></i>Direttorio Ferreo <i class="lg d"></i>giacimenti</figcaption></figure>
+      <div class="btext">
+        <div class="bboss">${bossCanvas(b.key, 200, 84)}<div><p class="bk">Superboss</p><p class="bn">${esc(b.name)}</p>${b.nick ? `<p class="bnick">«${esc(b.nick)}»</p>` : ''}</div></div>
+        <p class="brief">${esc(O.brief || '')}</p>
+        <dl class="bfacts">
+          <div class="obj"><dt>Obiettivo</dt><dd>${esc(S.objective && S.objective.text || `Distruggi ${b.name || 'il superboss'}`)}</dd></div>
+          <div><dt>Mappa</dt><dd>${esc(opMap(O))}</dd></div>
+          <div><dt>Livelli tecnologici</dt><dd>${esc(tiers)}</dd></div>
+          ${wx ? `<div class="wx"><dt>Condizioni</dt><dd>${esc(wx)}</dd></div>` : ''}
+          <div class="vets"><dt>Con te</dt><dd>La Macchina di Villo, con la sua forza della missione 6.</dd></div>
+        </dl>
+        <div class="diff"><span class="lbl">Avversario</span>${diffChips('obdiff', cd)}</div>
+      </div>
+    </div>
+    <div class="actions"><button class="primary" id="ovGo">Inizia l’operazione</button><button class="btn" id="ovBack">Torna alle operazioni</button></div>
+  </div>`);
+  o.querySelectorAll('canvas[data-boss]').forEach(paintBoss);
+  drawMissionMap($('briefMap'));
+  bindChips(o, 'obdiff', d => { setOpsDiff(d); prepOp(id); drawMissionMap($('briefMap')); });
+  on('ovGo', () => { closeOverlay(); refreshObjective(); toast(S.objective && S.objective.text ? `Obiettivo: ${S.objective.text}.` : `Trova e distruggi ${b.name || 'il superboss'}.`); });
+  on('ovBack', () => showOps());
+  $('ovGo').focus();
+}
+// Rapporto dell'operazione: tempo con il record, distrutti, perdite; vittoria salvata sul dispositivo.
+function showOpEnd(won, reason) {
+  const list = operations(), i = opIndex(S.operation), O = list[i] || { id: S.operation, name: 'Operazione' }, st = S.stats, b = opBoss(O);
+  // tempo arrotondato come quello salvato: «Tempo» e «Miglior tempo» coincidono
+  const t = opTime(S.time);
+  let rec = { record: false, prev: null };
+  if (won) rec = winOperation(O.id, t);
+  const best = (getOps()[O.id] || {}).best;
+  const why = won ? `${b.name || 'Il superboss'} è distrutto. ${rec.record && rec.prev != null ? `Nuovo record: ${fmtTime(rec.prev - t)} meglio di prima.` : rec.record ? 'Primo tempo registrato.' : ''}` : REASON[reason] || 'Il Direttorio Ferreo ha respinto l’operazione.';
+  const nextOp = won ? list.find(o => !(getOps()[o.id] || {}).done) : null;
+  open('end', `<div class="card" role="dialog" aria-labelledby="ovt" style="border-top-color:${won ? 'var(--olive)' : 'var(--brick)'}">
+    <p class="eyebrow">Rapporto · operazione speciale ${i + 1} · ${esc(O.name)} · ${DIFF[S.diff].label}</p>
+    <h2 class="title" id="ovt">${won ? 'Operazione <span>compiuta</span>' : 'Operazione <span>fallita</span>'}</h2>
+    ${b.key ? `<div class="bboss end">${bossCanvas(b.key, 200, 70)}<div><p class="bk">${won ? 'Superboss abbattuto' : 'Superboss'}</p><p class="bn">${esc(b.name)}</p></div></div>` : ''}
+    <p class="brief">${esc(why)}</p>
+    <div class="stats"><div class="${won && rec.record ? 'rec' : ''}"><b>${fmtTime(t)}</b><span>Tempo${won && rec.record ? ' · record' : ''}</span></div><div><b>${best != null ? fmtTime(best) : '—'}</b><span>Miglior tempo</span></div><div><b>${st.kills[P]}</b><span>Nemici distrutti</span></div><div><b>${st.lost[P]}</b><span>Perdite</span></div></div>
+    ${won ? `<p class="hint">Vittoria salvata.${nextOp ? ` Prossima da vincere: ${esc(nextOp.name)}.` : ' Tutte le operazioni sono vinte.'}</p>` : ''}
+    <div class="actions">${won ? '<button class="primary" id="ovOpsBack">Torna alle operazioni</button>' : '<button class="primary" id="ovRetry">Riprova</button><button class="btn" id="ovOpsBack">Torna alle operazioni</button>'}<button class="btn" id="ovLook">Guarda la mappa</button></div>
+  </div>`);
+  $('overlay').querySelectorAll('canvas[data-boss]').forEach(c => { c.dataset.col = won ? tok('--dim', '#a29d88') : tok('--boss', '#e0453a'); paintBoss(c); });
+  on('ovOpsBack', () => showOps());
+  on('ovRetry', () => showOpBrief(O.id));
+  on('ovLook', lookAtMap);
+  const f = $('ovOpsBack') && won ? $('ovOpsBack') : $('ovRetry'); if (f) f.focus();
+  uiSfx(won ? 'objDone' : 'alarm');
+}
+
 /* ---------- fine della campagna ---------- */
 export function showFinal() {
   const sum = campaignSummary(getCampaign());
@@ -294,10 +416,11 @@ export function showExitConfirm() {
     $('ovStay').focus();
     return;
   }
+  const op = S.operation ? operations()[opIndex(S.operation)] : null;
   open('exit', `<div class="card narrow" role="alertdialog" aria-labelledby="ovt" aria-describedby="ovd">
-    <p class="eyebrow">${i >= 0 ? `Missione ${i + 1} · ${esc(MISSIONS[i].name)}` : 'Schermaglia'} · ${fmtTime(S.time)}</p>
-    <h2 class="title t3" id="ovt">${i >= 0 ? 'Lasciare la missione?' : 'Lasciare la partita?'}</h2>
-    <p class="brief" id="ovd">La partita in corso si perde.${i >= 0 ? ' Le ricerche fatte in questa missione non passano alla campagna; i progressi già salvati restano.' : ''}</p>
+    <p class="eyebrow">${op ? `Operazione speciale · ${esc(op.name)}` : i >= 0 ? `Missione ${i + 1} · ${esc(MISSIONS[i].name)}` : 'Schermaglia'} · ${fmtTime(S.time)}</p>
+    <h2 class="title t3" id="ovt">${op ? 'Lasciare l’operazione?' : i >= 0 ? 'Lasciare la missione?' : 'Lasciare la partita?'}</h2>
+    <p class="brief" id="ovd">La partita in corso si perde.${op ? ' Le operazioni già vinte e i record restano.' : i >= 0 ? ' Le ricerche fatte in questa missione non passano alla campagna; i progressi già salvati restano.' : ''}</p>
     <div class="actions"><button class="primary" id="ovStay">Continua a giocare</button><button class="btn danger" id="ovLeave">Esci al menu</button></div>
   </div>`);
   on('ovStay', cancelExit);

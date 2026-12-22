@@ -19,9 +19,10 @@ import { mapOpts, placesOf, placesOn, setPlaces, shakeOn, setShake } from './pre
 import { rankSvg } from './livery.js';
 import { rankName, nickOf } from './veterans.js';
 import { heroUnit } from './hero.js';
+import { motoWasDown } from './moto.js';
 import { NUKE_ICON } from './icons.js';
 import { toggleNuke, readyBombers } from './sgancia.js';
-import { htmlFoe, htmlPoly, foeKey, polyKey, sandboxAct, paintVeh, cancelSpawn } from './poligono.js';
+import { htmlFoe, htmlPoly, foeKey, polyKey, sandboxAct, paintVeh, cancelSpawn, paintBossTiles } from './poligono.js';
 
 const $ = id => document.getElementById(id);
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -304,7 +305,7 @@ export function renderPanel(force) {
     else {
       for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === ui.tab);
       $('tabbody').innerHTML = ui.tab === 'build' ? htmlBuild() : ui.tab === 'prod' ? htmlProd() : ui.tab === 'res' ? htmlRes() : ui.tab === 'foe' && free() ? htmlFoe() : htmlDes();
-      if (ui.tab === 'foe') for (const c of $('tabbody').querySelectorAll('canvas[data-veh]')) paintVeh(c);
+      if (ui.tab === 'foe') { for (const c of $('tabbody').querySelectorAll('canvas[data-veh]')) paintVeh(c); paintBossTiles($('tabbody')); }
     }
   }
   for (const el of document.querySelectorAll('[data-hp]')) {
@@ -345,17 +346,23 @@ export function updateBar() {
 }
 // Pulsante della Macchina di Villo sulla striscia degli ordini (solo in missione): un tocco la seleziona e porta lì la
 // visuale (su computer anche il tasto V). Quando è dal carrozziere il pulsante mostra il conto alla rovescia.
+const CAR_SVG = '<path d="M1.5 10.5V8.3l2-.6 1.6-2.9h5l2 2.9 2.4.7v2.1"/><path d="M5.2 7.6h5.6"/><circle cx="4.6" cy="10.8" r="1.5"/><circle cx="11.4" cy="10.8" r="1.5"/><path d="M6.1 10.8h3.8"/>';
+const MOTO_SVG = '<circle cx="3.6" cy="11" r="2.4"/><circle cx="12.4" cy="11" r="2.4"/><path d="M3.6 11l3-4.2h3.6l2.2 4.2"/><path d="M6 6.8l-1-2h-1.6"/><path d="M10.2 6.8l1.2-2.4h1.6"/><path d="M6.6 6.8l1.6 4.2"/>';
+// In moto (operazioni con il boss) il pulsante mostra la moto; se la moto va a pezzi, «Macchina tra N s».
 function syncHero() {
   const b = $('btnHero'); if (!b) return;
   const h = S.hero;
   if (!h) { if (!b.hidden) b.hidden = true; return; }
   if (b.hidden) b.hidden = false;
-  const left = h.down && h.backAt != null ? Math.max(0, Math.ceil(h.backAt - S.time)) : 0, down = !!h.down;
-  const txt = down ? fmtTime(left).replace(/^0/, '') : 'Villo', el = b.querySelector('span');
+  const u = heroUnit(), moto = !!(u && u.moto), wasMoto = !u && motoWasDown();
+  const left = h.down && h.backAt != null ? Math.max(0, Math.ceil(h.backAt - S.time)) : 0, down = !!h.down && !u;
+  const txt = down ? (wasMoto ? `Macchina\ntra ${left} s` : fmtTime(left).replace(/^0/, '')) : 'Villo', el = b.querySelector('span');
   if (el.textContent !== txt) el.textContent = txt;
-  b.classList.toggle('down', down);
-  const lab = down ? `Macchina di Villo: dal carrozziere, torna tra ${left} secondi` : 'Macchina di Villo: seleziona e porta lì la visuale';
-  if (b.getAttribute('aria-label') !== lab) b.setAttribute('aria-label', lab);
+  const ic = b.querySelector('svg'), kind = moto ? 'moto' : 'car';
+  if (ic && ic.dataset.k !== kind) { ic.dataset.k = kind; ic.innerHTML = moto ? MOTO_SVG : CAR_SVG; }
+  b.classList.toggle('down', down); b.classList.toggle('moto', moto); b.classList.toggle('long', down && wasMoto);
+  const lab = down ? (wasMoto ? `Moto di Villo a pezzi: la macchina torna tra ${left} secondi` : `Macchina di Villo: dal carrozziere, torna tra ${left} secondi`) : moto ? 'Moto di Villo: seleziona e porta lì la visuale' : 'Macchina di Villo: seleziona e porta lì la visuale';
+  if (b.getAttribute('aria-label') !== lab) { b.setAttribute('aria-label', lab); b.title = `${lab} (V)`; }
 }
 // Pulsante «Sgancia» sulla striscia degli ordini: c'è solo con un bombardiere strategico pronto; acceso durante la mira.
 function syncNuke() {
@@ -367,7 +374,7 @@ function syncNuke() {
 export function selectHero() {
   if (!S || !S.hero) return;
   const u = heroUnit();
-  if (!u) { toast('La Macchina di Villo è dal carrozziere.', 'warn'); return; }
+  if (!u) { toast(motoWasDown() ? 'La moto di Villo è a pezzi: la macchina sta tornando.' : 'La Macchina di Villo è dal carrozziere.', 'warn'); return; }
   setSel([u.id]); ui.placing = null; ui.amove = false; centerOn(u.x, u.y); stopInertia();
 }
 // Contatore dei mezzi selezionati sulla barra della mappa (a ogni fotogramma: costa poco e risponde subito).
@@ -513,7 +520,7 @@ export const CONTROLS = `<p class="sec ctlh">Mouse e tastiera</p><dl class="cont
   <div><dt>Doppio clic</dt><dd>tutti i mezzi uguali sullo schermo</dd></div>
   <div><dt>A, poi clic</dt><dd>attacca-muovi verso un punto</dd></div>
   <div><dt>S · H · P</dt><dd>ferma · torna al comando · pausa</dd></div>
-  <div><dt>V</dt><dd>in missione: seleziona la Macchina di Villo e porta lì la visuale (anche il pulsante «Villo» sulla mappa)</dd></div>
+  <div><dt>V</dt><dd>in missione: seleziona la Macchina (o la Moto) di Villo e porta lì la visuale (anche il pulsante «Villo» sulla mappa)</dd></div>
   <div><dt>B, poi clic</dt><dd>con un bombardiere strategico: «Sgancia» la bomba atomica sul punto (cerchio rosso: colpisci anche i tuoi); Esc annulla</dd></div>
   <div><dt>Ctrl+1–9 · 1–9</dt><dd>salva e richiama una squadra (le 1–4 anche dai pulsanti sulla mappa)</dd></div>
   <div><dt>Frecce · bordi</dt><dd>scorri la mappa (anche spazio o rotella premuta + trascina)</dd></div>

@@ -278,6 +278,21 @@ const SPECS = {
     cfg: { bright: 1.05, choir: 'full', vowel: 'a', timp: 'roll',
       bat: { drum: 'epic', stabs: 'many', timp: 'every', crash4: true, lead: 0, low: true } },
   },
+  // operazioni speciali (piano 11, fase C): la partita prima del superboss, già con il culmine negli scontri duri
+  'operazione': {
+    epic: 6, key: 'do minore', tonic: 60, mode: 'aeolian', bpm: 84, prog: { A: PA, B: PB },
+    mel: { A: MEL.A, B: heroic(MEL.B) }, lead: { A: ['horn', 0], B: ['horn', 0] }, second: { B: ['horn2', 'below'] },
+    cfg: { bright: 0.95, choir: 'full', vowel: 'o', timp: 'roll',
+      bat: { drum: 'heavy', stabs: 'many', timp: 'every', lead: 0 } },
+  },
+  // scontro con il superboss: orchestra piena, più veloce e più grave; boss.js tiene alta l'intensità (culmine)
+  'boss': {
+    epic: 8, key: 'do diesis minore', tonic: 61, mode: 'phrygian', bpm: 96, prog: { A: PA, B: PB },
+    mel: { A: heroic(MEL.A), B: heroic(MEL.B) }, lead: { A: ['horn', 0], B: ['horn', 0] }, second: { A: ['horn2', 'below'], B: ['horn2', 'below'] },
+    reed: ['B', 12],
+    cfg: { bright: 1.1, choir: 'full', vowel: 'a', timp: 'roll',
+      bat: { drum: 'epic', stabs: 'many', timp: 'every', crash4: true, lead: 0, low: true } },
+  },
   // fine della campagna (non è una missione): la frase «Valle liberata» usa questo profilo, a orchestra piena
   'valle-liberata': {
     epic: 8, trim: 0.74, key: 're maggiore', tonic: 62, mode: 'ionian', bpm: 80, prog: { A: PA_MAJ, B: PB_MAJ },

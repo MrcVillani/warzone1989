@@ -5,7 +5,7 @@
 // gli avvisi in vista non ce n'è uno importante; se non può uscire subito aspetta il suo turno.
 import { MW, MH, P, WATER, CITY, ROAD, S, terr, ftile } from '../engine/index.js';
 
-export const isLatina = () => !!S && S.map === 'latina' && !S.mission;
+export const isLatina = () => !!S && S.map === 'latina' && !S.mission && !S.operation;
 // Riga in più sotto la descrizione della mappa nel menu.
 export const LATINA_NOTE = 'Attenzione: buche segnalate su tutta la rete stradale.';
 

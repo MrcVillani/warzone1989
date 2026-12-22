@@ -17,6 +17,8 @@ import { runGraphicsChecks } from './grafica.mjs';
 import { runWeatherChecks } from './meteo.mjs';
 import { runAirChecks } from './aerei.mjs';
 import { runPolyChecks } from './poligono.mjs';
+import { runOpsChecks } from './operazioni.mjs';
+import { runMotoChecks } from './moto.mjs';
 import { runTrialChecks } from './prova.mjs';
 
 // Playwright si carica con require: così vale anche l'installazione globale del sistema.
@@ -141,6 +143,13 @@ await runAirChecks({ browser, url, check, todo, profiles: profiles.filter(([n]) 
 // scheda Nemici con piazzamento a clic ripetuti o mirino ✓/✕, comportamenti, «Togli», interruttori, misure, ricarica
 // di un poligono salvato, uscita con conferma e schermaglia pulita (tests/e2e/poligono.mjs).
 await runPolyChecks({ browser, url, check, todo, profiles: profiles.filter(([n]) => !only || n === only) });
+// Operazioni speciali con superboss (piano 11, fase C): menu con quattro riquadri, elenco e difficoltà, briefing,
+// presentazione saltata con un tocco, barra con fasi, pallini, scudo e «sott'acqua», parti distrutte, vittoria completa
+// con sequenza di morte, rallentatore, rapporto e record, «riduci movimento», boss nel poligono (tests/e2e/operazioni.mjs).
+await runOpsChecks({ browser, url, check, todo, profiles: profiles.filter(([n]) => !only || n === only) });
+// Moto di Villo (piano 11, «Villo in moto»): arrivo con la scritta, «Macchina tra N s», cazzotto ai cinque boss (divisi
+// tra i profili) fino alla vittoria, «In moto» nel poligono, «riduci movimento» senza lampo né zoom (tests/e2e/moto.mjs).
+await runMotoChecks({ browser, url, check, profiles: profiles.filter(([n]) => !only || n === only) });
 // Versione di prova WZ_TUTTO_SBLOCCATO=1 (tests/e2e/prova.mjs): ricostruisce dist/ e alla fine lo rimette normale,
 // quindi va per ultima.
 await runTrialChecks({ browser, check, profiles: profiles.filter(([n]) => n !== 'telefono-orizzontale' && (!only || n === only)) });

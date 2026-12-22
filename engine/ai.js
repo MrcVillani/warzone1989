@@ -1,11 +1,12 @@
 // IA del Direttorio Ferreo: economia, ricerca, edifici, produzione e attacchi a ondate.
 // La stessa IA può guidare il lato del giocatore (aiTick(P), con S.autoplay): stato in S.aiP, tempi in AI_PLAYER;
 // in missione persegue l'obiettivo (in «tieni le pompe» e «resisti» difende e non attacca).
-import { TILE, MW, P, E, STRUCTS, CHASSIS, PROPS, WEAPONS, TECH_BY, AI_TECH, AI_TECH_P, AI_STALL, AI_ARMY, AI_RECALL, AI_PLAYER, AI_AIR, BUILDER, UNIT_CAP, NUKE } from './data.js';
-import { S, occ, idx, deposits, explored, emit, dStats, armorOf, enemyCfg, makeUnit, homeOf, heroLevel, canSee } from './world.js';
+import { TILE, MW, P, E, STRUCTS, CHASSIS, PROPS, WEAPONS, TECH_BY, AI_TECH, AI_TECH_P, AI_STALL, AI_ARMY, AI_RECALL, AI_PLAYER, AI_AIR, BUILDER, UNIT_CAP, NUKE, BOSSES } from './data.js';
+import { S, occ, idx, deposits, explored, emit, dStats, armorOf, enemyCfg, makeUnit, homeOf, heroLevel, canSee, canHit, weaponOf } from './world.js';
 import { passable, nearestFree, reachMap, reachableAdj, formation } from './path.js';
 import { cmdMove, cmdBuild, canPlace, placeStruct, enqueue, techAvail, tierAvail, tierDone, startResearch, demolish, unitCount, bomberCount, queueBomber, orderNuke } from './orders.js';
 import { edist } from './combat.js';
+import { bossOf } from './boss.js';
 import { ftile, gridRef } from './util.js';
 
 // R: caselle raggiungibili dai genieri (reachMap); il posto scelto deve avere almeno una casella accanto raggiungibile.
@@ -34,6 +35,9 @@ export function aiDesign(o, air) {
   const heavy = c === 'H' || c === 'X';
   let p = T.prTR && heavy && r() < 0.55 ? 'TR' : T.prT && r() < (heavy ? 0.75 : 0.4) ? 'T' : T.prHT && r() < 0.85 ? 'HT' : 'W';
   if (o === P && T.prV && hoverUseful(o) && r() < (AI_PLAYER.hover ?? 0.7)) p = 'V';
+  // Operazioni speciali, solo il giocatore guidato dall'IA: contro un boss «lontano» (il Leviatano) molti hovercraft.
+  const bz = o === P && S.operation ? bossOf() : null, bzB = bz && BOSSES[bz.boss];
+  if (bzB && bzB.far && T.prV && !air && r() < 0.6) p = 'V';
   if (air) p = 'AIR';
   let n = 0, sup = 0, art = 0, foes = 0, armored = 0, aa = 0, foeAir = 0;
   for (const e of S.ents) {
@@ -41,8 +45,9 @@ export function aiDesign(o, air) {
     if (e.owner === o) { n++; const f = WEAPONS[e.d.w].family; if (f === 'support') sup++; else if (f === 'artillery') art++; if (e.d.w === 'AA') aa++; }
     else { foes++; if (armorOf(e) >= 4) armored++; if (e.air) foeAir++; }
   }
-  let w;
-  if (!air && T.wAA && foeAir >= 2 && aa < Math.max(2, n * 0.25) && r() < 0.6) w = 'AA';
+  let w = bz ? bossWeapon(T, bz, bzB, air, p, r) : null;
+  if (w) { /* arma scelta per il boss */ }
+  else if (!air && T.wAA && foeAir >= 2 && aa < Math.max(2, n * 0.25) && r() < 0.6) w = 'AA';
   else if (T.wRP && n >= 5 && sup < n * 0.1 && r() < 0.5) w = 'RP';
   else if ((T.wHW || T.wMO) && n >= 6 && art < n * 0.15 && r() < 0.5) w = T.wHW && r() < 0.8 ? 'HW' : T.wMO ? 'MO' : 'HW';
   else if (T.wAT && foes >= 3 && armored >= foes * 0.3 && r() < 0.6) w = 'AT';
@@ -57,6 +62,18 @@ export function aiDesign(o, air) {
   }
   if (air && (WEAPONS[w].family === 'artillery' || w === 'FL')) w = T.wMRL ? 'MRL' : T.wRK ? 'RK' : T.wHMG ? 'HMG' : 'MG';
   return { c, p, w };
+}
+// Arma per il boss dell'operazione (giocatore guidato dall'IA), oppure null per la scelta normale: contro un boss in volo
+// contraerea o armi con aa; contro un boss «lontano», sui mezzi a terra, armi a lunga gittata.
+function bossWeapon(T, bz, B, air, p, r) {
+  const pick = list => { const l = list.filter(k => T[WEAPONS[k].req] || !WEAPONS[k].req); return l.length ? l[Math.floor(r() * l.length)] : null; };
+  if (bz.air) {
+    if (!air && T.wAA && r() < 0.45) return 'AA';
+    if (r() < 0.7) return pick(air ? ['MRL', 'RK', 'AT', 'HMG'] : ['MRL', 'RK', 'AT', 'HMG', 'AA']);
+    return null;
+  }
+  if (B.far && !air && p !== 'V' && r() < 0.6) return pick(['HW', 'MRL', 'MO', 'AT', 'CN105']);
+  return null;
 }
 // Valore di un bersaglio per la bomba atomica: edifici al loro costo (il comando 1200; i cantieri metà), mezzi al loro
 // valore; la Macchina di Villo non conta (con i suoi punti struttura la bomba non la ferma).
@@ -149,7 +166,7 @@ function foeTarget(foe, fx, fy) {
 // Valore di un gruppo di mezzi: somma dei costi dei progetti. foeWorth (lo usa solo il giocatore guidato dall'IA):
 // l'esercito del lato più le sue torrette e i suoi bunker, contati per AI_PLAYER.defW volte il loro costo.
 // La Macchina di Villo vale quanto dice il suo livello (HERO.levels[].worth per HERO_POWER, letto da heroLevel).
-const unitWorth = u => u.builder ? 0 : u.hero ? heroLevel().worth : u.bomber ? NUKE.cost : CHASSIS[u.d.c].cost + PROPS[u.d.p].cost + WEAPONS[u.d.w].cost;
+const unitWorth = u => u.builder ? 0 : u.boss ? BOSSES[u.boss].worth : u.hero ? heroLevel().worth : u.bomber ? NUKE.cost : CHASSIS[u.d.c].cost + PROPS[u.d.p].cost + WEAPONS[u.d.w].cost;
 const worth = list => list.reduce((a, u) => a + unitWorth(u), 0);
 function foeWorth(foe) {
   let v = 0;
@@ -159,6 +176,19 @@ function foeWorth(foe) {
     else if ((e.type === 'tower' || e.type === 'bunker') && e.built >= 1) v += STRUCTS[e.type].cost * (AI_PLAYER.defW ?? 0.5);
   }
   return v;
+}
+// Operazioni speciali: il giocatore guidato dall'IA attacca il boss con i mezzi che lo possono colpire; gli altri vanno
+// sulla base nemica come sempre (null nelle altre partite, a boss distrutto o se il mezzo non lo colpisce).
+function opTarget(u) {
+  const b = S.operation ? bossOf() : null;
+  return b && canHit(weaponOf(u), b, u) ? b : null;
+}
+// Ricerche che il giocatore guidato dall'IA fa per prime contro il boss dell'operazione.
+function bossTech() {
+  const b = S.operation ? bossOf() : null;
+  if (!b) return [];
+  if (b.air) return ['wAA', 'wRK', 'wMRL'];
+  return BOSSES[b.boss].far ? ['prV', 'wMO', 'wHW', 'wMRL'] : [];
 }
 // Stato dell'IA del giocatore (S.aiP), creato al primo giro.
 export function newAiState(D) { return { wave: 0, waveSize: D.w0, nextAttack: D.first, alert: null, skip: [] }; }
@@ -217,7 +247,8 @@ export function aiTick(o = E) {
   }
   if (waves === 'edge' && S.time >= ai.nextAttack) edgeWave(o, ai, D);
   // Il bombardiere strategico non fa parte dell'esercito: ha i suoi ordini (più sotto).
-  const builders = units.filter(u => u.builder), army = units.filter(u => !u.builder && !u.bomber);
+  // I boss delle operazioni hanno il loro comportamento (boss.js) e non fanno parte dell'esercito.
+  const builders = units.filter(u => u.builder), army = units.filter(u => !u.builder && !u.bomber && !u.boss);
   const count = t => structs.filter(s => s.type === t).length;
   const res = () => S.res[o];
   // Aerei: airOn = la configurazione del lato li usa (DIFF[].air in schermaglia, S.ecfg.air in missione, AI_PLAYER.air
@@ -250,7 +281,7 @@ export function aiTick(o = E) {
   // Il giocatore usa AI_TECH_P (tutte le ricerche) e, se servono gli hovercraft, li ricerca appena può.
   const order = o === E ? AI_TECH : AI_TECH_P;
   for (const lab of structs.filter(s => s.type === 'lab' && s.built >= 1 && !s.rs)) {
-    const pri = (airThreat ? ['wAA'] : []).concat(airOn ? ['prAIR', 'nuke'] : []);
+    const pri = (o === P ? bossTech() : []).concat(airThreat ? ['wAA'] : []).concat(airOn ? ['prAIR', 'nuke'] : []);
     const next = (o === P && techAvail(o, 'prV') && hoverUseful(o) ? 'prV' : null) || pri.find(id => techAvail(o, id)) || order.find(id => techAvail(o, id));
     if (next && res() >= TECH_BY[next].cost + 40) startResearch(o, lab, next);
     else if (next && army.length >= 3) resReserve = TECH_BY[next].cost;
@@ -350,7 +381,8 @@ export function aiTick(o = E) {
   // bombardiere «alla cieca» sul centro della base di partenza avversaria (campo blind del bombardiere: 1 in volo,
   // 2 deciso): lungo la strada scopre i bersagli e, a meno di 10 caselle, sceglie il migliore che vede o sgancia lì.
   for (const b of units) {
-    if (!b.bomber || b.spent) continue;
+    // I bombardieri della Fortezza ferrea (bossNuke) hanno già la loro meta.
+    if (!b.bomber || b.spent || b.bossNuke) continue;
     if (b.order.t === 'nuke' && b.blind) {
       if (b.blind === 1 && Math.hypot(b.x - b.order.x, b.y - b.order.y) <= 10 * TILE) {
         b.blind = 2;
@@ -372,7 +404,8 @@ export function aiTick(o = E) {
   for (const u of army) if (!u.role) u.role = 'def';
   const def = army.filter(u => u.role === 'def');
   const al = ai.alert, near = al && (hqs.length > 1 ? hqs.some(h => Math.hypot(al.x - h.x, al.y - h.y) < 20 * TILE) : Math.hypot(al.x / TILE - base.x, al.y / TILE - base.y) < 20);
-  const alert = al && S.time - al.t < 4 && (near || (o === P && Math.hypot(al.x - rally[0], al.y - rally[1]) < 16 * TILE)) ? al : null;
+  // Il giocatore guidato dall'IA non accorre ai colpi di un boss «lontano» (il Leviatano): da terra non lo raggiunge.
+  const alert = al && !(o === P && al.far) && S.time - al.t < 4 && (near || (o === P && Math.hypot(al.x - rally[0], al.y - rally[1]) < 16 * TILE)) ? al : null;
   // Il giocatore che deve tenere le pompe ripulisce i giacimenti della sua metà: un edificio nemico entro 9 caselle da
   // un giacimento raggiungibile (a meno di 40 caselle dalla base) attira i difensori fermi, se sono almeno quattro.
   let sweep = null;
@@ -421,11 +454,14 @@ export function aiTick(o = E) {
     const tg = foeTarget(foe, base.x * TILE, base.y * TILE);
     if (tg) {
       go.forEach(u => { u.role = 'atk'; });
-      cmdMove(go, tg.x, tg.y, true);
+      const vsBoss = o === P ? go.filter(u => opTarget(u)) : [];
+      if (vsBoss.length) { const b = opTarget(vsBoss[0]); cmdMove(vsBoss, b.x, b.y, true); }
+      const rest = vsBoss.length ? go.filter(u => !vsBoss.includes(u)) : go;
+      if (rest.length) cmdMove(rest, tg.x, tg.y, true);
       ai.wave++; ai.waveSize = Math.min(D.wmax, D.w0 + ai.wave * (D.wstep ?? 2)); ai.nextAttack = S.time + D.gap;
       // L'avviso solo per una colonna vera: i pochi mezzi nuovi mandati avanti dal rinnovo non lo ripetono di continuo.
       if (o === E && go.length >= D.w0) emit('toast', { text: 'Intercettazione radio: una colonna nemica si muove verso di te.', kind: 'warn' });
     }
   }
-  for (const u of army) if (u.role === 'atk' && u.order.t === 'idle') { const tg = foeTarget(foe, u.x, u.y); if (tg) cmdMove([u], tg.x, tg.y, true); }
+  for (const u of army) if (u.role === 'atk' && u.order.t === 'idle') { const tg = (o === P && opTarget(u)) || foeTarget(foe, u.x, u.y); if (tg) cmdMove([u], tg.x, tg.y, true); }
 }
