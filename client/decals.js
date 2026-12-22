@@ -109,6 +109,13 @@ export function resetDecals() {
 // Per ogni mezzo in vista che si è spostato di almeno step pixel, un tratto di cingoli (con le maglie) o di ruote
 // dietro di lui. Sull'acqua solo la scia (wake, per gli hovercraft); su asfalto e città niente. step 0: niente impronte
 // (e la tela si svuota, così non si disegna più).
+function bossTracks(u, len) {
+  const c = Math.cos(u.ang), s = Math.sin(u.ang);
+  dg.setTransform(c * DK, s * DK, -s * DK, c * DK, u.x * DK, u.y * DK);
+  dg.fillStyle = 'rgba(30,24,14,0.24)';
+  for (const sd of [-1, 1]) dg.fillRect(-len / 2, sd * 38 - 7, len, 14);
+  used = true;
+}
 export function stampTracks(dt, step, wake) {
   if (!dg || !S) return;
   if (!step) { if (used) { used = false; dg.setTransform(1, 0, 0, 1, 0, 0); dg.clearRect(0, 0, dc.width, dc.height); } return; }
@@ -128,6 +135,9 @@ export function stampTracks(dt, step, wake) {
     if (d2 > 1600 || (u.owner !== P && !canSee(P, u))) continue;
     // gli aerei non lasciano impronte (né scia sull'acqua)
     if (u.air || u.bomber || (u.d && PROPS[u.d.p] && PROPS[u.d.p].air)) continue;
+    // superboss: solo il Colosso lascia due solchi larghi (il treno corre sui binari, il Leviatano sull'acqua)
+    if (u.boss) { if (/coloss/i.test(String(u.boss)) && soft(terrAt(u.x, u.y))) bossTracks(u, Math.min(Math.sqrt(d2), 2 * step) + 1); continue; }
+    if (!u.d) continue;
     const p = u.builder ? 'W' : u.d.p, t = terrAt(u.x, u.y);
     if (p === 'V') { if (t === WATER && wake) wake(u); continue; }
     if (!soft(t)) continue;

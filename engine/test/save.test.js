@@ -1,7 +1,7 @@
 // Salvataggio e ricaricamento dello stato.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MW, N, E, S, newGame, serialize, loadState, ent, occ, explored, proj, step, terr, deposits, genMap } from '../index.js';
+import { MW, N, P, E, TILE, S, idx, canSee, newGame, serialize, loadState, ent, occ, explored, proj, step, terr, deposits, genMap, makeUnit } from '../index.js';
 import { run, runPinned, seedRandom } from './helpers.js';
 
 const roundTrip = () => JSON.parse(JSON.stringify(serialize()));
@@ -74,6 +74,97 @@ test('da uno stato salvato la simulazione procede come se non si fosse mai ferma
     restore();
     const b = JSON.stringify(serialize());
     assert.ok(a === b, `stato diverso dopo 30 s dal caricamento (salvataggio a ${at} s)`);
+  }
+});
+
+// Il salvataggio porta la visibilità dell'ultimo aggiornamento della nebbia (vis, visE): ricaricando fra due
+// aggiornamenti (ogni 0,2 s, S.timers.fog) un mezzo appena spostato non vede prima del dovuto e la partita resta
+// identica. Prima della correzione loadState ricalcolava subito la nebbia e la partita prendeva un'altra strada.
+test('salvataggio fra due aggiornamenti della nebbia: dopo il caricamento la partita procede identica', () => {
+  const C = t => (t + 0.5) * TILE;
+  const restore = seedRandom(3);
+  try {
+    newGame('normale', 12345);
+    for (const e of S.ents) if (e.kind === 'unit') { e.dead = true; idx.delete(e.id); }
+    S.ents = S.ents.filter(e => !e.dead);
+    S.timers.ai = 1e9;
+    const me = makeUnit(P, { c: 'H', p: 'T', w: 'CN75' }, C(30), C(30));
+    const foe = makeUnit(E, { c: 'M', p: 'HT', w: 'RP' }, C(39), C(30)); // non spara
+    foe.hp = foe.max = 1e6;
+    while (S.timers.fog !== 0.2) step(0.05); // nebbia appena aggiornata
+    me.x = C(33); me.gx = me.x; // il carro avanza: ora il nemico è a 6 caselle, dentro la sua vista
+    step(0.05); // un passo senza aggiornamento della nebbia
+    me.scan = 0;
+  } finally { restore(); }
+  const saved = JSON.stringify(serialize());
+  let r = seedRandom(77); run(3); r();
+  const a = JSON.stringify(serialize());
+  loadState(JSON.parse(saved));
+  r = seedRandom(77); run(3); r();
+  assert.ok(a === JSON.stringify(serialize()), 'stato diverso dopo il caricamento');
+});
+
+// Prepara la scena del test precedente e restituisce il salvataggio (oggetto) fatto fra due aggiornamenti della nebbia.
+function fogScene() {
+  const C = t => (t + 0.5) * TILE;
+  const restore = seedRandom(3);
+  try {
+    newGame('normale', 12345);
+    for (const e of S.ents) if (e.kind === 'unit') { e.dead = true; idx.delete(e.id); }
+    S.ents = S.ents.filter(e => !e.dead);
+    S.timers.ai = 1e9;
+    const me = makeUnit(P, { c: 'H', p: 'T', w: 'CN75' }, C(30), C(30));
+    const foe = makeUnit(E, { c: 'M', p: 'HT', w: 'RP' }, C(39), C(30));
+    while (S.timers.fog !== 0.2) step(0.05);
+    me.x = C(33); me.gx = me.x;
+    step(0.05);
+    return { me, foe, saved: roundTrip() };
+  } finally { restore(); }
+}
+
+test('vis e visE: nel salvataggio come stringhe compatte (N/4 cifre esadecimali), mai dentro S', () => {
+  const { foe, saved } = fogScene();
+  for (const k of ['vis', 'visE']) {
+    assert.equal(typeof saved[k], 'string', k);
+    assert.equal(saved[k].length, N / 4, `${k}: ${N / 4} caratteri`);
+    assert.match(saved[k], /^[0-9a-f]+$/);
+    assert.ok(!(k in S), `${k} non è nello stato vivo`);
+  }
+  assert.equal(saved.vis.length, 1024);
+  assert.ok(/[1-9a-f]/.test(saved.vis), 'il giocatore vede qualcosa');
+  // la visibilità salvata è quella dell'ultimo aggiornamento: il nemico, ora nella vista del carro, non si vede ancora
+  assert.equal(canSee(P, foe), false);
+  loadState(JSON.parse(JSON.stringify(saved)));
+  for (const k of ['vis', 'visE', 'proj']) assert.ok(!(k in S), `${k} non finisce in S dopo il caricamento`);
+  assert.equal(canSee(P, ent(foe.id)), false, 'dopo il caricamento la visibilità è quella salvata');
+  // risalvando subito si ottiene la stessa visibilità
+  const again = roundTrip();
+  assert.equal(again.vis, saved.vis);
+  assert.equal(again.visE, saved.visE);
+});
+
+test('salvataggi senza vis/visE o con valori non validi: si caricano e la visibilità si ricalcola', () => {
+  const { foe, saved } = fogScene();
+  const bad = [
+    st => { delete st.vis; delete st.visE; },
+    st => { delete st.visE; },
+    st => { st.vis = null; },
+    st => { st.vis = 'abc'; },
+    st => { st.vis = st.vis.slice(0, -1) + 'z'; },
+    st => { st.vis = st.vis + '0'; },
+    st => { st.visE = 42; },
+    st => { st.vis = Array.from({ length: N }, () => 1); },
+  ];
+  for (const [i, f] of bad.entries()) {
+    const st = JSON.parse(JSON.stringify(saved));
+    f(st);
+    assert.doesNotThrow(() => loadState(st), `caso ${i}`);
+    for (const k of ['vis', 'visE']) assert.ok(!(k in S), `caso ${i}: ${k} non è in S`);
+    // ricalcolata con le posizioni del momento: ora il carro vede il nemico
+    assert.equal(canSee(P, ent(foe.id)), true, `caso ${i}: visibilità ricalcolata`);
+    const re = roundTrip();
+    assert.equal(re.vis.length, N / 4, `caso ${i}: si risalva valida`);
+    assert.doesNotThrow(() => run(1), `caso ${i}: la partita continua`);
   }
 });
 

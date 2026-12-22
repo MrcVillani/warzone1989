@@ -337,6 +337,32 @@ const SFX = {
     return noise(d, t, 'bandpass', 2400, 900, 6, 0.4, 0.12, 3.4) + 0.3;
   } },
   // atomica: schiocco, boato profondissimo con più riprese, coda di rombo che rotola per secondi
+  // superboss (fase C): rombo della presentazione (motore enorme che si avvicina, colpi di maglio), scoppio di una
+  // parte, scudo che va in frantumi, scudo colpito, tuffo del Leviatano, morte del boss a tre scoppi
+  bossRumble: { g: 0.9, gap: 2, pr: true, f(d, t) {
+    tone(d, t, 'sawtooth', 38, 46, 0.8, 0.35, 2.2); tone(d, t, 'sawtooth', 38.6, 47, 0.8, 0.3, 2.2);
+    noise(d, t, 'lowpass', 160, 320, 0.8, 0.9, 0.8, 2);
+    for (let i = 0; i < 3; i++) { tone(d, t + 0.6 + i * 0.55, 'sine', 70, 28, 0.004, 0.9, 0.5); noise(d, t + 0.6 + i * 0.55, 'lowpass', 900, 120, 0.8, 0.004, 0.5, 0.35); }
+    return 2.9;
+  } },
+  boomBig: { g: 0.7, gap: 0.15, f(d, t) {
+    noise(d, t, 'highpass', 2400, 2400, 0.7, 0.001, 0.45, 0.05);
+    tone(d, t, 'sine', 80, 22, 0.005, 1, 0.8);
+    return noise(d, t, 'lowpass', 1400, 80, 0.7, 0.005, 0.9, 1.4);
+  } },
+  shieldBreak: { g: 0.7, gap: 1, pr: true, f(d, t) {
+    for (let i = 0; i < 14; i++) tone(d, t + Math.random() * 0.4, 'triangle', 1800 + Math.random() * 2600, 600, 0.002, 0.12, 0.5);
+    tone(d, t, 'sine', 220, 40, 0.01, 0.6, 1.2);
+    return noise(d, t, 'bandpass', 3000, 400, 1.5, 0.005, 0.5, 1.2);
+  } },
+  shieldHum: { g: 0.3, gap: 0.5, f(d, t) { tone(d, t, 'sine', 180, 120, 0.02, 0.5, 0.45); return tone(d, t, 'triangle', 360, 240, 0.02, 0.2, 0.4); } },
+  splashBig: { g: 0.6, gap: 1, f(d, t) { tone(d, t, 'sine', 90, 30, 0.01, 0.7, 0.8); return noise(d, t, 'bandpass', 900, 300, 0.7, 0.02, 0.8, 1.6); } },
+  bossDown: { g: 1, gap: 2, pr: true, f(d, t) {
+    for (let i = 0; i < 3; i++) { const ti = t + i * 0.32; noise(d, ti, 'highpass', 2000, 2000, 0.7, 0.002, 0.45, 0.1); tone(d, ti, 'sine', 70 - i * 10, 16, 0.01, 1, 2.6); }
+    noise(d, t, 'lowpass', 1600, 45, 0.6, 0.01, 1, 4.5);
+    for (let i = 0; i < 16; i++) noise(d, t + 0.3 + Math.random() * 2.5, 'bandpass', 700 + Math.random() * 2600, 400, 2, 0.002, 0.14, 0.12);
+    return 4.6;
+  } },
   nukeBoom: { g: 1, gap: 1, pr: true, f(d, t) {
     noise(d, t, 'highpass', 1800, 1800, 0.7, 0.002, 0.5, 0.12);
     tone(d, t, 'sine', 64, 16, 0.01, 1, 3.2); tone(d, t + 0.15, 'sine', 42, 14, 0.04, 0.9, 3.6); tone(d, t + 0.5, 'sine', 55, 18, 0.05, 0.6, 2.4);
@@ -349,6 +375,47 @@ const SFX = {
     for (let i = 0; i < 6; i++) { noise(d, tt, 'lowpass', 220 + Math.random() * 120, 40, 0.7, 0.4 + Math.random() * 0.4, 0.75 - i * 0.09, 2.2 + Math.random() * 1.4); tt += 0.9 + Math.random() * 0.7; }
     tone(d, t + 0.4, 'sine', 34, 24, 1.2, 0.5, 7);
     return tt - t + 3;
+  } },
+  // Moto di Villo: rombo dell'arrivo (motore che sale di giri con le sgasate), sgasata in partenza, colpo della
+  // «Sgasata» (ringhio distorto che scende), suo scoppio, carica del cazzotto (sibilo che sale) e impatto
+  motoRoar: { g: 0.9, gap: 1.5, pr: true, f(d, t) {
+    const sh = ac.createWaveShaper(), cu = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 128 - 1; cu[i] = Math.tanh(x * 4); } sh.curve = cu; sh.connect(d);
+    for (const [f0, w] of [[55, 0.5], [55.7, 0.4], [110, 0.2]]) {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * 2.6, t + 0.35); o.frequency.exponentialRampToValueAtTime(f0 * 1.5, t + 0.55);
+      o.frequency.exponentialRampToValueAtTime(f0 * 3.4, t + 1.05); o.frequency.exponentialRampToValueAtTime(f0 * 1.2, t + 1.7);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(w, t + 0.05); g.gain.setValueAtTime(w, t + 1.3); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+      o.connect(g); g.connect(sh); o.start(t); o.stop(t + 1.85);
+    }
+    noise(d, t, 'bandpass', 1900, 1300, 9, 0.03, 0.4, 0.6);
+    return noise(d, t, 'lowpass', 400, 120, 0.8, 0.05, 0.5, 1.6) + 0.1;
+  } },
+  motoRev: { g: 0.45, gap: 0.6, f(d, t) {
+    tone(d, t, 'sawtooth', 70, 190, 0.02, 0.4, 0.35); tone(d, t, 'sawtooth', 71, 192, 0.02, 0.3, 0.35);
+    return noise(d, t, 'lowpass', 600, 200, 0.8, 0.02, 0.3, 0.4);
+  } },
+  motoFuria: { g: 0.65, gap: 0.1, pr: true, f(d, t) {
+    tone(d, t, 'sawtooth', 220, 48, 0.004, 0.7, 0.32); tone(d, t, 'square', 111, 30, 0.004, 0.35, 0.36);
+    tone(d, t, 'sine', 90, 30, 0.004, 0.9, 0.4);
+    return noise(d, t, 'bandpass', 1800, 300, 2, 0.002, 0.4, 0.25) + 0.05;
+  } },
+  motoBoom: { g: 0.85, gap: 0.08, pr: true, f(d, t) {
+    noise(d, t, 'highpass', 2800, 2800, 0.7, 0.001, 0.35, 0.05);
+    tone(d, t, 'sine', 96, 24, 0.004, 1, 0.8); tone(d, t, 'sawtooth', 160, 40, 0.004, 0.25, 0.3);
+    for (let i = 0; i < 5; i++) noise(d, t + 0.04 + Math.random() * 0.35, 'bandpass', 2500 + Math.random() * 3000, 1600, 6, 0.001, 0.16, 0.05);
+    return noise(d, t, 'lowpass', 1600, 90, 0.8, 0.004, 0.85, 1.2);
+  } },
+  punchCharge: { g: 0.7, gap: 1, pr: true, f(d, t) {
+    tone(d, t, 'sawtooth', 120, 900, 0.5, 0.18, 0.2); tone(d, t, 'sine', 240, 1800, 0.55, 0.25, 0.15);
+    tone(d, t, 'sine', 40, 60, 0.4, 0.6, 0.35);
+    return noise(d, t, 'bandpass', 400, 4000, 3, 0.55, 0.25, 0.12) + 0.1;
+  } },
+  punchHit: { g: 1, gap: 1, pr: true, f(d, t) {
+    noise(d, t, 'highpass', 1500, 1500, 0.7, 0.001, 0.9, 0.09);
+    tone(d, t, 'sine', 90, 14, 0.003, 1, 2.2); tone(d, t + 0.03, 'triangle', 60, 16, 0.006, 0.8, 2); tone(d, t + 0.25, 'sine', 55, 18, 0.01, 0.6, 1.4);
+    for (let i = 0; i < 10; i++) tone(d, t + Math.random() * 0.25, 'triangle', 1400 + Math.random() * 2600, 500, 0.002, 0.08, 0.5);
+    noise(d, t, 'lowpass', 1800, 50, 0.6, 0.006, 1, 3);
+    return 3.1;
   } },
   // clic dell'interfaccia
   click: { g: 0.28, gap: 0.03, pr: true, ui: true, f(d, t) { tone(d, t, 'square', 2300, 1500, 0.001, 0.12, 0.018); return 0.03; } },
@@ -444,6 +511,7 @@ export function fxSound(e) {
   if (!ready()) return;
   switch (e.k) {
     case 'flash': {
+      if (e.moto) { sfx('motoFuria', e.x, e.y, e.owner); break; }
       if (e.hero) { sfx('heroBass', e.x, e.y, e.owner); break; }
       const w = e.w || (e.s <= 3 ? 'MG' : 'CN');
       sfx(FLASH_SFX[w] || 'cn', e.x, e.y, e.owner); break;
@@ -451,6 +519,7 @@ export function fxSound(e) {
     case 'repair': sfx('repair', e.x2, e.y2, e.owner); break;
     case 'boom': {
       const kind = e.kind || (e.size >= 2 ? 'struct' : Math.abs(e.size - 0.9) < 0.01 ? 'unit' : 'shot');
+      if (e.moto && kind === 'shot') { sfx('motoBoom', e.x, e.y, P); break; }
       if (e.hero && kind === 'shot') { sfx(e.big ? 'heroBig' : 'heroBoom', e.x, e.y, P); break; }
       if (kind === 'shot' && e.inAir) { sfx('flakBurst', e.x, e.y); break; }
       sfx(kind === 'struct' ? 'boomStruct' : kind === 'unit' ? 'boomUnit' : e.size < 0.8 ? 'impRk' : e.size >= 1.5 ? 'impHw' : 'impMo', e.x, e.y, kind === 'shot' ? undefined : e.owner);

@@ -50,6 +50,18 @@
   --foe: #ff7a66;
   --foe-wash: rgba(224, 86, 74, 0.14);
   --panel-glass: rgba(17, 20, 18, 0.9);
+  /* fase C: operazioni speciali e superboss (barra della vita, scudo, presentazione) */
+  --boss: #e0453a;
+  --boss-hi: #ffb4a8;
+  /* Moto di Villo: rosso della furia, azzurro, scritta grande */
+  --moto: #ff3a2e; --moto-hi: #ffd0c8; --moto-blue: #5ac8ff; --moto-glow: rgba(255, 58, 46, 0.45); --moto-text: #fff4ec; --moto-edge: #2a0606; --moto-punch: #ffe14a;
+  --boss-dim: #7a2a22;
+  --boss-wash: rgba(224, 69, 58, 0.14);
+  --boss-lag: #f2d6a0;
+  --shield: #5ab4ff;
+  --shield-hi: #cfe8ff;
+  --cinema: #000;
+  --cinema-text: #f4ecd8;
   --f-display: 'Stardos Stencil', Impact, 'Arial Black', sans-serif;
   --f-body: 'IBM Plex Sans Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
   --f-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
@@ -278,6 +290,31 @@ button { font: inherit; color: inherit; }
 #touchbar .btn.nuke.on { background: var(--nuke); border-color: var(--nuke); color: var(--on-amber); }
 #touchbar .btn.hero.down { color: var(--dim); border-style: dashed; }
 #touchbar .btn.hero.down span { font-family: var(--f-mono); font-variant-numeric: tabular-nums; color: var(--warn); }
+#touchbar .btn.hero.moto { border-color: var(--moto); color: var(--moto-hi); box-shadow: 0 0 0 1px var(--moto-glow) inset; }
+#touchbar .btn.hero.long span { font-family: var(--f-body); font-size: 10.5px; line-height: 1.1; white-space: pre-line; text-align: center; }
+/* Moto di Villo: scritta grande dell'arrivo e del cazzotto, al centro della mappa */
+.mbanner { position: absolute; left: 0; right: 0; top: 26%; z-index: 3; display: flex; justify-content: center; pointer-events: none; padding: 0 8px; }
+.mbanner[hidden] { display: none; }
+/* sopra gli avvisi; nel poligono sotto i suoi pannelli */
+html.sbx .mbanner { z-index: 0; }
+/* larga al massimo l'82% della mappa: con l'ingrandimento dell'animazione (al più ×1,18) resta dentro lo schermo; su
+   schermi stretti va a capo */
+.mbanner span { max-width: 82%; font-family: var(--f-display); font-weight: 800; font-size: clamp(24px, 7.4vw, 64px); line-height: 1.02; letter-spacing: 0.03em; text-align: center;
+  color: var(--moto-text); -webkit-text-stroke: 1.5px var(--moto-edge); paint-order: stroke fill;
+  text-shadow: 3px 3px 0 var(--moto-edge), -2px 0 14px var(--moto), 2px 0 14px var(--moto-blue), 0 0 32px var(--moto-glow); opacity: 0; }
+.mbanner.punch span { font-size: clamp(30px, 11vw, 92px); color: var(--moto-punch); }
+.mbanner.in span { animation: mbSlam 1.6s cubic-bezier(.2,1.4,.4,1) forwards; }
+.mbanner.punch.in span { animation: mbPunch 1.1s cubic-bezier(.2,1.6,.4,1) forwards; }
+.mbanner.rm.in span { animation: mbFade 1.4s linear forwards; }
+/* schermi bassi (telefono in orizzontale): più in basso e più piccola, sotto l'obiettivo e la barra del boss */
+@media (max-height: 520px) {
+  .mbanner { top: 44%; }
+  .mbanner span { font-size: clamp(22px, 9vh, 44px); }
+  .mbanner.punch span { font-size: clamp(26px, 11vh, 52px); }
+}
+@keyframes mbSlam { 0% { opacity: 0; transform: scale(1.18) rotate(-4deg); } 12% { opacity: 1; transform: scale(0.94) rotate(-2deg); } 20% { transform: scale(1.03) rotate(-2deg) translateX(-3px); } 26% { transform: scale(1) rotate(-2deg) translateX(3px); } 32% { transform: rotate(-2deg) translateX(0); } 80% { opacity: 1; transform: rotate(-2deg); } 100% { opacity: 0; transform: scale(1.06) rotate(-2deg); } }
+@keyframes mbPunch { 0% { opacity: 0; transform: scale(0.4) rotate(6deg); } 15% { opacity: 1; transform: scale(1.15) rotate(-3deg); } 30% { transform: scale(1) rotate(-3deg); } 75% { opacity: 1; } 100% { opacity: 0; transform: scale(1.12) rotate(-3deg); } }
+@keyframes mbFade { 0% { opacity: 0; } 15% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 
 .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-bottom: 1px solid var(--rule); }
 .tabs button {
@@ -930,3 +967,126 @@ html.sbx .no-sbx { display: none !important; }
 /* conferma dei nemici sul telefono: bordo rosso del poligono */
 #placebar.spawn .pbinfo { border-left-color: var(--foe); }
 #placebar.spawn .pbm { color: var(--foe); }
+
+/* ==========================================================================
+   Fase C: operazioni speciali (menu, cartelle, briefing, rapporto) e superboss (barra della vita, presentazione)
+   ========================================================================== */
+/* menu: terza modalità accanto a Campagna e Schermaglia */
+.modes.m3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mode.ops { border-top-color: var(--boss); }
+.mode.ops .mt { color: var(--boss-hi); }
+.mode.ops .meter i { background: var(--boss); }
+.opsil { display: flex; gap: 4px; justify-content: space-between; background: var(--ink); border: 1px solid var(--rule); padding: 4px 6px; }
+.opsil canvas { width: 17%; height: auto; aspect-ratio: 72 / 40; }
+@media (max-width: 899px) {
+  .modes.m3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .modes.m3 .mode.ops { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) and (orientation: portrait), (max-width: 760px) and (min-height: 521px) {
+  .modes.m3 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .mode.ops .opsil { display: none; }
+}
+/* cartelle delle operazioni: con la sagoma del boss */
+.folder.op { border-left-color: var(--boss); }
+.folder.op .fn { color: var(--boss); }
+.folder.op.done { border-left-color: var(--olive); }
+.folder.op.done .fn { color: var(--olive); }
+.folder .fboss { grid-column: 2; display: flex; align-items: center; gap: 8px; margin-top: 3px; min-width: 0; }
+.folder .fboss canvas { flex: none; width: 84px; height: 39px; background: var(--ink); border: 1px solid var(--rule); border-radius: 2px; }
+.folder .fboss span { display: flex; flex-direction: column; min-width: 0; }
+.folder .fboss b { font-size: 13px; font-weight: 600; color: var(--boss-hi); }
+.folder.done .fboss b { color: var(--paper); }
+.folder .fboss small { font-size: 11px; color: var(--dim); font-style: italic; }
+.folders.ops { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-height: 520px) and (orientation: landscape) { .folders.ops { grid-template-columns: repeat(3, minmax(0, 1fr)); } .folder .fboss canvas { width: 64px; height: 30px; } }
+@media (max-width: 760px) and (orientation: portrait), (max-width: 760px) and (min-height: 521px) { .folders.ops { grid-template-columns: minmax(0, 1fr); } }
+/* briefing e rapporto: riquadro del boss */
+.bboss { display: flex; align-items: center; gap: 12px; background: var(--boss-wash); border: 1px solid var(--boss-dim); border-left: 3px solid var(--boss); padding: 6px 10px; border-radius: 2px; }
+.bboss canvas { flex: none; width: 150px; height: 63px; }
+.bboss.end canvas { height: 52px; }
+.bboss p { margin: 0; }
+.bboss .bk { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+.bboss .bn { font-family: var(--f-display); font-size: 24px; line-height: 1.05; color: var(--boss-hi); }
+.bboss .bnick { font-size: 13px; font-style: italic; color: var(--paper); }
+@media (max-width: 420px) { .bboss canvas { width: 104px; height: 44px; } .bboss .bn { font-size: 20px; } }
+.stats .rec { border-color: var(--olive); background: var(--olive-wash); }
+.stats .rec b { color: var(--ok-hi); }
+
+/* barra della vita del superboss: grande, in alto al centro della mappa; i tocchi passano alla mappa */
+.bosshud {
+  position: absolute; z-index: 3; top: 6px; left: 50%; transform: translateX(-50%); box-sizing: border-box;
+  width: min(620px, calc(100% - 12px)); pointer-events: none;
+  background: var(--glass-hi); border: 1px solid var(--boss-dim); border-top: 3px solid var(--boss); border-radius: 2px; padding: 5px 10px 6px;
+}
+.bh-top { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; min-width: 0; }
+.bh-k { font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--boss); }
+.bh-name { font-family: var(--f-display); font-size: 19px; letter-spacing: 0.03em; color: var(--boss-hi); line-height: 1; }
+.bh-nick { font-size: 12px; font-style: italic; color: var(--dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 0; }
+.bh-phase { margin-left: auto; font-family: var(--f-mono); font-size: 11px; color: var(--warn); white-space: nowrap; }
+.bh-bar { position: relative; height: 14px; margin-top: 4px; background: rgba(0, 0, 0, 0.6); border: 1px solid var(--boss-dim); overflow: hidden; }
+.bh-bar i { position: absolute; top: 0; bottom: 0; left: 0; display: block; }
+.bh-lag { background: var(--boss-lag); opacity: 0.55; transition: width 0.9s ease-in 0.25s; }
+.bh-hp { background: linear-gradient(180deg, #ff7a5c 0%, var(--boss) 55%, var(--boss-dim) 100%); transition: width 0.15s linear; }
+.bh-sh {
+  top: 0; bottom: 45%; background: repeating-linear-gradient(115deg, var(--shield) 0 6px, var(--shield-hi) 6px 8px);
+  opacity: 0.9; box-shadow: 0 0 6px var(--shield); transition: width 0.3s ease-out;
+}
+.bh-ticks i { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: var(--paper); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.bh-parts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; min-height: 9px; }
+.bh-parts:empty { display: none; }
+.bh-parts i { width: 9px; height: 9px; border-radius: 50%; background: var(--boss); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); }
+.bh-parts i.gen { background: var(--shield); }
+.bh-parts i.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--dim); opacity: 0.6; }
+/* poligono: a destra c'è il riquadro Poligono/Misure, la barra va a sinistra */
+@media (min-width: 900px) { html.sbx .bosshud { left: 6px; transform: none; width: min(560px, calc(100% - 410px)); } }
+.bosshud.shielded { border-color: var(--shield); }
+.bosshud.low .bh-hp { animation: bhlow 0.8s ease-in-out infinite alternate; }
+.bosshud.sub .bh-name::after { content: ' · sott’acqua'; font-family: var(--f-body); font-size: 11px; color: var(--shield-hi); }
+.bosshud.p-phase { animation: bhp 0.9s ease-out; }
+.bosshud.p-part .bh-parts { animation: bhpt 0.6s ease-out; }
+.bosshud.p-shield .bh-sh { animation: bhs 0.6s ease-out; }
+@keyframes bhlow { from { filter: brightness(1); } to { filter: brightness(1.6); } }
+@keyframes bhp { 0% { background: rgba(224, 69, 58, 0.55); box-shadow: 0 0 0 0 rgba(255, 180, 168, 0.8); } 100% { background: var(--glass-hi); box-shadow: 0 0 0 14px rgba(255, 180, 168, 0); } }
+@keyframes bhpt { 0% { transform: scale(1.25); } 100% { transform: none; } }
+@keyframes bhs { 0%, 40% { opacity: 0.2; } 20%, 60% { opacity: 1; } 100% { opacity: 0.9; } }
+/* il resto sopra la mappa scende sotto la barra del boss */
+#stage.has-boss #objective { top: calc(var(--bossh, 0px) + 12px); }
+#stage.has-boss #toasts { top: calc(var(--bossh, 0px) + 12px); }
+#stage.has-boss.has-obj #toasts { top: calc(var(--bossh, 0px) + var(--objh, 0px) + 18px); }
+.lb .bosshud { top: calc(40px + var(--st)); width: min(560px, calc(100% - 12px)); }
+.lb #stage.has-boss #objective { top: calc(var(--bossh, 0px) + 46px + var(--st)); }
+.lb #stage.has-boss #toasts { top: calc(var(--bossh, 0px) + 48px + var(--st)); }
+.lb #stage.has-boss.has-obj #toasts { top: calc(var(--bossh, 0px) + var(--objh, 0px) + 52px + var(--st)); }
+@media (max-width: 480px) { .bh-name { font-size: 16px; } .bh-nick { display: none; } .bh-bar { height: 11px; } }
+
+/* presentazione del superboss: barre nere da cinema e titolo; un tocco la salta */
+#cinema { position: absolute; inset: 0; z-index: 6; cursor: pointer; }
+#cinema::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 58%; background: linear-gradient(to top, var(--cinema) 20%, transparent); opacity: 0; transition: opacity 0.6s; pointer-events: none; }
+#cinema.in::before { opacity: 0.75; }
+#cinema.out::before { opacity: 0; transition: opacity 0.35s; }
+#cinema .cb { position: absolute; left: 0; right: 0; height: 13%; background: var(--cinema); transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+#cinema .cb.t { top: 0; transform: translateY(-100%); }
+#cinema .cb.b { bottom: 0; transform: translateY(100%); }
+#cinema.in .cb { transform: none; }
+#cinema .ct { position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); text-align: center; color: var(--cinema-text); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9); opacity: 0; transition: opacity 0.5s 0.35s; }
+#cinema.in .ct { opacity: 1; }
+#cinema.out .ct, #cinema.out .cb { opacity: 0; transition: opacity 0.35s; }
+#cinema .ck { margin: 0; font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--boss-hi); }
+#cinema h2 { margin: 2px 0; font-family: var(--f-display); font-size: clamp(34px, 7vw, 64px); line-height: 0.95; letter-spacing: 0.05em; color: var(--cinema-text); }
+#cinema .cn { margin: 0; font-size: clamp(14px, 2.4vw, 18px); font-style: italic; color: var(--boss-hi); }
+#cinema .ci { margin: 8px auto 0; max-width: 46ch; font-size: clamp(12px, 1.8vw, 14px); line-height: 1.35; color: var(--cinema-text); opacity: 0.85; }
+#stage.cine #toasts, #stage.cine #objective, #stage.cine #bossHud, #stage.cine #touchbar, #stage.cine #placebar { visibility: hidden; }
+/* su telefono i comandi stanno sopra la mappa: durante la presentazione si nascondono (tornano dopo 3 s o al tocco) */
+.lb.cine #panel .mm, .lb.cine #sel, .lb.cine #placebar { visibility: hidden; }
+#cinema .cs { margin: 6px 0 0; font-size: 11px; color: var(--dim); }
+#cinema.in h2 { animation: cint 3s ease-out; }
+@keyframes cint { 0% { letter-spacing: 0.4em; opacity: 0; } 25% { letter-spacing: 0.05em; opacity: 1; } 100% { letter-spacing: 0.08em; } }
+@media (max-height: 520px) and (orientation: landscape) { #cinema .ci { display: none; } #cinema .ct { bottom: 14%; } }
+@media (prefers-reduced-motion: reduce) {
+  #cinema .cb, #cinema .ct { transition: none; }
+  #cinema.in h2, .bosshud.low .bh-hp, .bosshud.p-phase, .bosshud.p-part .bh-parts, .bosshud.p-shield .bh-sh { animation: none; }
+  .bh-lag, .bh-hp, .bh-sh { transition: none; }
+}
+.bosst .art canvas { display: block; width: 100%; max-width: 120px; height: auto; aspect-ratio: 120 / 56; margin: 0 auto; }

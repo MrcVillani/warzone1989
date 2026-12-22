@@ -7,6 +7,7 @@ import { edist, nearestEnemy, aimFire, updProj } from './combat.js';
 import { aiTick } from './ai.js';
 import { missionTick, heroTick } from './mission.js';
 import { bomberTick, nukeTick, bomberOut } from './nuke.js';
+import { bossTick, motoTick } from './boss.js';
 import { sandboxTick, sandboxAi, sbHold, sbStay, sbAnchored, sbAvoid } from './sandbox.js';
 import { turnToward, angDiff, ftile, gridRef } from './util.js';
 
@@ -113,6 +114,10 @@ export function updUnit(u, dt) {
   const rg = u.rank ? (RANKS[u.rank] || RANKS[0]).regen : 0;
   if (rg && u.hp < u.max && S.time - (u.fought ?? -1e9) >= RANK_CALM) u.hp = Math.min(u.max, u.hp + u.max * rg * dt);
   if (u.bomber) { bomberTick(u, dt); return; }
+  if (u.boss) { bossTick(u, dt); return; }
+  // Moto di Villo: il cazzotto ai boss (motoTick in boss.js); seek = boss da raggiungere.
+  let seek = null;
+  if (u.moto) { const r = motoTick(u, dt); if (r === true) return; seek = r; }
   // Poligono di prova: i nemici «Fermi» non si muovono e non sparano; quelli che «Difendono» non inseguono (stay).
   if (S.sandbox && sbHold(u)) { u.path = null; return; }
   const stay = !!S.sandbox && sbStay(u);
@@ -128,21 +133,22 @@ export function updUnit(u, dt) {
   let t = null;
   if (w) {
     t = ent(u.tgt) || null;
-    if (t && (t.dead || !canSee(u.owner, t) || !canHit(w, t))) { t = null; u.tgt = 0; }
-    if (u.order.t === 'attack') {
+    if (t && (t.dead || !canSee(u.owner, t) || !canHit(w, t, u))) { t = null; u.tgt = 0; }
+    if (u.order.t === 'attack' && !seek) {
       const ot = ent(u.order.id);
-      if (!ot || ot.dead || !canSee(u.owner, ot) || !canHit(w, ot)) { setIdle(u); t = null; u.tgt = 0; }
+      if (!ot || ot.dead || !canSee(u.owner, ot) || !canHit(w, ot, u)) { setIdle(u); t = null; u.tgt = 0; }
       else { t = ot; u.tgt = ot.id; }
     }
     u.scan -= dt;
-    if (u.order.t !== 'attack' && u.scan <= 0) {
+    if ((u.order.t !== 'attack' || seek) && u.scan <= 0) {
       u.scan = 0.3 + Math.random() * 0.1;
       const R = (u.order.t === 'move' || stay ? w.range : w.range + 2.5) * TILE;
       if (!t || edist(u, t) > R) { t = nearestEnemy(u, R, w.minRange, w); u.tgt = t ? t.id : 0; }
     }
   }
   const o = u.order, inRange = t && edist(u, t) <= w.range * TILE * 0.92;
-  switch (o.t) {
+  if (seek) chase(u, seek, dt);
+  else switch (o.t) {
     case 'move': if (followPath(u, dt)) setIdle(u); break;
     case 'amove':
       if (t) { if (!inRange) chase(u, t, dt); else u.path = null; }
@@ -185,7 +191,7 @@ function repairTick(u, w, dt) {
     if (u.scan <= 0) u.scan = 0.3 + Math.random() * 0.1;
     t = null; let best = 1;
     for (const e of S.ents) {
-      if (e === u || e.dead || e.kind !== 'unit' || e.owner !== u.owner || e.hp >= e.max) continue;
+      if (e === u || e.dead || e.kind !== 'unit' || e.owner !== u.owner || e.hp >= e.max || e.boss) continue;
       if (Math.abs(e.x - u.x) > R + 20 || Math.abs(e.y - u.y) > R + 20 || Math.hypot(e.x - u.x, e.y - u.y) > R + e.rad) continue;
       const k = e.hp / e.max; if (k < best) { best = k; t = e; }
     }
@@ -244,7 +250,7 @@ export function updStruct(s, dt) {
     const w = s.type === 'bunker' ? BUNKER_W : s.type === 'aatower' ? TOWER_AA : towerWeapon(s.owner);
     let t = ent(s.tgt);
     s.scan -= dt;
-    if (!t || t.dead || edist(s, t) > w.range * TILE || !canSee(s.owner, t) || !canHit(w, t)) {
+    if (!t || t.dead || edist(s, t) > w.range * TILE || !canSee(s.owner, t) || !canHit(w, t, s)) {
       t = null; s.tgt = 0;
       if (s.scan <= 0) { s.scan = 0.3; t = nearestEnemy(s, w.range * TILE, 0, w); s.tgt = t ? t.id : 0; }
     }
@@ -253,7 +259,7 @@ export function updStruct(s, dt) {
   if (s.type === 'depot') {
     const R = 3.5 * TILE;
     for (const u of S.ents) {
-      if (u.kind !== 'unit' || u.owner !== s.owner || u.dead || u.hp >= u.max) continue;
+      if (u.kind !== 'unit' || u.owner !== s.owner || u.dead || u.hp >= u.max || u.boss) continue;
       if (Math.hypot(u.x - s.x, u.y - s.y) > R) continue;
       u.hp = Math.min(u.max, u.hp + 14 * dt);
       if (Math.random() < dt * 3) emit('fx', { k: 'spark', x: u.x, y: u.y });
@@ -273,7 +279,7 @@ function separate() {
         const dx = b.x - a.x, dy = b.y - a.y, md = (a.rad + b.rad) * 0.85;
         if (Math.abs(dx) > md || Math.abs(dy) > md) continue;
         const d = Math.hypot(dx, dy); if (d >= md) continue;
-        const ha = !!S.sandbox && sbAnchored(a), hb = !!S.sandbox && sbAnchored(b);
+        const ha = (!!S.sandbox && sbAnchored(a)) || !!a.boss, hb = (!!S.sandbox && sbAnchored(b)) || !!b.boss;
         if (ha && hb) continue;
         const push = (md - d) * (ha || hb ? 0.25 : 0.125), nx = d > 0.01 ? dx / d : 1, ny = d > 0.01 ? dy / d : 0, X = MW * TILE - 1, Y = MH * TILE - 1;
         if (!ha) { a.x = Math.max(0, Math.min(X, a.x - nx * push)); a.y = Math.max(0, Math.min(Y, a.y - ny * push)); }
@@ -284,7 +290,7 @@ function separate() {
       if (Math.abs(dx) > md || Math.abs(dy) > md) continue;
       const d = Math.hypot(dx, dy) || 0.01; if (d >= md) continue;
       // Poligono di prova: i nemici ancorati restano al loro posto; la spinta (intera) va solo all'altro mezzo.
-      const ha = !!S.sandbox && sbAnchored(a), hb = !!S.sandbox && sbAnchored(b);
+      const ha = (!!S.sandbox && sbAnchored(a)) || !!a.boss, hb = (!!S.sandbox && sbAnchored(b)) || !!b.boss;
       if (ha && hb) continue;
       const push = (md - d) * (ha || hb ? 1 : 0.5), nx = dx / d, ny = dy / d;
       const ax = a.x - nx * push, ay = a.y - ny * push, bx = b.x + nx * push, by = b.y + ny * push;

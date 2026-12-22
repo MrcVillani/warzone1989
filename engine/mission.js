@@ -1,10 +1,11 @@
 // Missioni della campagna: preparazione della partita (basi, mezzi, ricerche del nemico), obiettivo e fine missione.
 // I dati delle missioni sono in MISSIONS (data.js); qui solo le regole.
-import { TILE, MW, MH, P, E, B0, B1, DIFF, MISSION_DIFF, TECH_BY, MISSION_BY, RANKS, HERO, VETERANS_MAX } from './data.js';
-import { S, deposits, occ, emit, makeStruct, makeUnit, makeHero, setRank, rankFor, setWeather, validDesign } from './world.js';
+import { TILE, MW, MH, P, E, B0, B1, DIFF, MISSION_DIFF, TECH_BY, MISSION_BY, RANKS, HERO, VETERANS_MAX, BOSSES } from './data.js';
+import { S, deposits, occ, emit, ent, makeStruct, makeUnit, makeHero, setRank, rankFor, setWeather, validDesign, homeOf } from './world.js';
 import { formation, reachMap, passable, nearestFree } from './path.js';
 import { canPlace } from './orders.js';
 import { alive } from './sim.js';
+import { bossLife } from './boss.js';
 
 /* ---------- preparazione ---------- */
 // Configurazione del nemico della missione, scalata dalla difficoltà (i valori della missione sono per «Veterano»):
@@ -13,7 +14,7 @@ import { alive } from './sim.js';
 // i valori sono quelli della missione. S.ecfg = {label, inc, rs, first, gap, w0, wmax, wstep, build, waves, maxTier, factories, keep, air};
 // build è true, false o 'repair' (i genieri riparano soltanto, senza piazzare edifici nuovi); air: il nemico usa aerei e
 // bomba atomica (campo enemy.air della missione, falso se manca: nella campagna il nemico non li usa).
-function enemyConfig(en, diff) {
+export function enemyConfig(en, diff) {
   const D = DIFF[diff], N = DIFF.normale, waves = en.waves || 'none', K = MISSION_DIFF[diff];
   const ratio = (k, key) => 1 + (D[key] / N[key] - 1) * k;
   return {
@@ -44,6 +45,8 @@ const SLOTS = {
   depot: [[-3, 0]],
   tower: [[5, -3], [5, 3], [7, 0], [4, -7], [4, 7], [8, -5]],
   bunker: [[7, -5], [7, 5], [9, 0]],
+  // torri contraeree (solo nelle operazioni speciali: nessuna missione le ha già pronte), sparse attorno al comando
+  aatower: [[3, -5], [3, 5], [-4, -4], [-4, 4]],
 };
 // Edifici già pronti di una base: elenco di tipi (giocatore) o conteggi per tipo (nemico, campi della base).
 export function buildBase(o, cx, cy, toward, list) {
@@ -150,7 +153,8 @@ export function setupMission(M, veterans = []) {
    hold: need, secs, held (secondi consecutivi con almeno need pompe), since (inizio del tratto, o null);
    survive: secs; survive_then_destroy: secs, stage (1 resisti, 2 distruggi; la base distrutta già nella fase 1 vince
    subito), killed;
-   destroy: killed (comandi, fabbriche e genieri nemici distrutti); destroy_all_bases: bases ([{x, y, down}]).
+   destroy: killed (comandi, fabbriche e genieri nemici distrutti); destroy_all_bases: bases ([{x, y, down}]);
+   boss (operazioni speciali): eid (id del boss), boss (chiave di BOSSES); progress da 0 a 100 = vita del boss persa.
    sent: ultimo testo mandato con l'evento objective. */
 function initObjective(spec, bases) {
   const o = { type: spec.type, target: 0, progress: 0, done: false, failed: false, text: '', sent: '' };
@@ -160,9 +164,12 @@ function initObjective(spec, bases) {
   else if (spec.type === 'survive_then_destroy') Object.assign(o, { secs: spec.time || 480, stage: 1, killed: 0 });
   else if (spec.type === 'destroy') o.killed = 0;
   else if (spec.type === 'destroy_all_bases') o.bases = bases.map(b => ({ x: b.x, y: b.y, down: false }));
+  else if (spec.type === 'boss') Object.assign(o, { eid: spec.eid, boss: spec.boss });
   else throw new Error(`Obiettivo sconosciuto: ${spec.type}`);
   return o;
 }
+// Imposta l'obiettivo della partita (operazioni speciali: { type: 'boss', eid, boss }) e lo calcola subito.
+export function startObjective(spec, bases = []) { S.objective = initObjective(spec, bases); updateObjective(); }
 // Entità nemica che conta per l'obiettivo: nell'avamposto ogni edificio finito (i genieri e i cantieri no);
 // altrimenti comando, fabbrica o geniere.
 const keyEnt = (type, e) => type === 'outpost' ? e.kind === 'struct' && e.built >= 1 : (e.kind === 'struct' ? e.type === 'hq' || e.type === 'factory' : !!e.builder);
@@ -178,23 +185,42 @@ export function noteKill(e) {
    al comando del giocatore, se ce n'è ancora uno, con il grado e l'esperienza di prima. Non conta per la sconfitta
    (alive) né per gli obiettivi. */
 // Chiamata da kill (combat.js) quando l'entità distrutta è la Macchina di Villo.
+// In operazione (S.operation) la Macchina distrutta lascia il posto alla Moto di Villo, che compare al passo dopo
+// (S.hero.next = 'moto'); la moto distrutta lascia il posto alla Macchina dopo HERO.respawn, come sempre.
 export function heroDown(e) {
   const h = S.hero;
   if (!h || h.id !== e.id) return;
   h.id = 0; h.down = true; h.backAt = S.time + HERO.respawn; h.xp = e.xp || 0; h.rank = e.rank || 0;
-  emit('hero', { state: 'down', x: e.x, y: e.y });
-  emit('toast', { text: `La macchina di Villo è dal carrozziere: torna tra ${HERO.respawn} secondi.`, kind: 'warn' });
+  emit('hero', e.moto ? { state: 'down', x: e.x, y: e.y, moto: true } : { state: 'down', x: e.x, y: e.y });
+  if (S.operation && !e.moto) { h.next = 'moto'; h.backAt = S.time; return; }
+  if (e.moto && S.sandbox) S.sandbox.moto = false;
+  emit('toast', { text: e.moto ? `La moto di Villo è a pezzi: la macchina torna tra ${HERO.respawn} secondi.` : `La macchina di Villo è dal carrozziere: torna tra ${HERO.respawn} secondi.`, kind: 'warn' });
 }
 // Da step: quando è l'ora rimette in campo la Macchina di Villo accanto al comando (se manca il comando aspetta).
+// La Moto di Villo invece compare subito: accanto al comando o, senza comando, al centro della base.
 export function heroTick() {
   const h = S.hero;
   if (!h || !h.down || S.time < h.backAt) return;
   const hq = S.ents.find(e => !e.dead && e.owner === P && e.type === 'hq' && e.built >= 1);
+  if (h.next === 'moto') {
+    let at = hq && heroSpot(hq);
+    if (!at) { const b = homeOf(P), f = nearestFree(b.x, b.y, false, 12); at = f && [(f[0] + 0.5) * TILE, (f[1] + 0.5) * TILE]; }
+    if (!at) return;
+    delete h.next;
+    motoArrives(makeHero(at[0], at[1], true));
+    return;
+  }
   const at = hq && heroSpot(hq);
   if (!at) return;
   const u = makeHero(at[0], at[1]);
   emit('hero', { state: 'back', x: u.x, y: u.y });
   emit('toast', { text: 'La macchina di Villo è tornata.', kind: '' });
+}
+// Arrivo della Moto di Villo (anche dal poligono): evento hero 'moto' e avviso.
+export function motoArrives(u) {
+  emit('hero', { state: 'moto', x: u.x, y: u.y, eid: u.id });
+  emit('toast', { text: HERO.moto.rage, kind: 'warn' });
+  emit('ping', { x: u.x, y: u.y });
 }
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -267,6 +293,17 @@ export function updateObjective() {
       o.text = destroyText(k);
       o.done = !alive(E);
       break;
+    case 'boss': {
+      const b = ent(o.eid), B = BOSSES[o.boss], L = b && !b.dead ? bossLife(b) : null;
+      o.target = 100; o.progress = L ? Math.min(99, Math.floor((1 - L.frac) * 100)) : 100;
+      o.done = !L;
+      if (!L) o.text = `${B.name} ${B.m ? 'distrutto' : 'distrutta'}`;
+      else {
+        const left = b.parts.filter(p => !p.dead).length;
+        o.text = `${B.name}: ${Math.max(1, Math.ceil(L.frac * 100))}%` + (left ? ` · parti rimaste ${left}/${b.parts.length}` : ' · scafo scoperto');
+      }
+      break;
+    }
     case 'destroy_all_bases': {
       const R = 12 * TILE;
       for (const b of o.bases) b.down = !S.ents.some(e => !e.dead && e.owner === E && (e.type === 'hq' || e.type === 'factory') && Math.hypot(e.x - (b.x + 0.5) * TILE, e.y - (b.y + 0.5) * TILE) < R);

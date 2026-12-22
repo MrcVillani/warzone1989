@@ -14,19 +14,21 @@
 //     volo di chi non c'è più.
 // Con S.sandbox: niente IA nemica (né costruzioni né produzione), niente vittoria né sconfitta, costi zero, tempi zero
 // (vedi orders.js e sim.js), tutte le ricerche fatte.
-import { TILE, MW, MH, P, E, B0, B1, STRUCTS, PROPS, TECH, RANKS, UNIT_CAP, NUKE, SANDBOX, HERO, WEATHER } from './data.js';
+import { TILE, MW, MH, P, E, B0, B1, STRUCTS, PROPS, TECH, RANKS, UNIT_CAP, NUKE, SANDBOX, HERO, WEATHER, BOSSES } from './data.js';
 import { S, idx, proj, ent, makeStruct, makeUnit, makeHero, setRank, markOcc, updateFog, setWeather, validDesign } from './world.js';
 import { passable, formation, nearestFree } from './path.js';
 import { setIdle, cmdMove, canPlace, unitCount } from './orders.js';
-import { buildBase, spawnUnits, heroSpot } from './mission.js';
+import { buildBase, spawnUnits, heroSpot, motoArrives } from './mission.js';
 import { ftile } from './util.js';
+import { spawnBoss } from './boss.js';
 
 /* ---------- chiavi delle misure ---------- */
 // Chiave di un progetto nelle misure: 'telaio/propulsione/arma', per esempio 'H/T/CN75' (come in campaign.js).
 export const designKey = d => `${d.c}/${d.p}/${d.w}`;
 // Chiave di un mezzo o di un edificio: il progetto per i mezzi (anche 'VILLO/W/VILLO' e 'BMB/AIR/NUKE'), 'geniere' per
-// i genieri, il tipo per gli edifici ('tower', 'bunker', 'hq'…).
-export const statKey = e => e.kind === 'struct' ? e.type : e.builder || !e.d ? 'geniere' : designKey(e.d);
+// i genieri, il tipo per gli edifici ('tower', 'bunker', 'hq'…), 'boss:' più la chiave di BOSSES per i boss (anche i
+// colpi alle loro parti).
+export const statKey = e => e.kind === 'struct' ? e.type : e.boss ? `boss:${e.boss}` : e.builder || !e.d ? 'geniere' : designKey(e.d);
 // Chiave della bomba atomica (esplosione e radiazione): quella del bombardiere strategico.
 export const NUKE_KEY = designKey(NUKE.design);
 
@@ -48,6 +50,7 @@ export function normalizeSandbox(sb) {
   const out = { enemyMode: SANDBOX.modes.includes(sb.enemyMode) ? sb.enemyMode : SANDBOX.modes[0], baseGod: !!sb.baseGod, fog: sb.fog !== false, since: Number(sb.since) || 0, ...emptyStats() };
   const lv = Math.floor(Number(sb.hero) || 0);
   out.hero = lv >= 1 && lv <= HERO.levels.length ? lv : false;
+  if (out.hero && sb.moto === true) out.moto = true;
   const two = (v, f) => Array.isArray(v) && v.length === 2 && v.every(x => x && typeof x === 'object') ? v : f;
   out.stats = two(sb.stats, out.stats); out.dps10 = two(sb.dps10, out.dps10);
   out.win = Array.isArray(sb.win) ? sb.win.filter(b => b && Number.isFinite(b.t) && Array.isArray(b.d) && b.d.length === 2) : [];
@@ -153,7 +156,7 @@ function foeTarget(u) {
 export function sandboxAi() {
   const m = S.sandbox.enemyMode, groups = new Map();
   for (const u of S.ents) {
-    if (u.dead || u.owner !== E || u.kind !== 'unit' || u.builder) continue;
+    if (u.dead || u.owner !== E || u.kind !== 'unit' || u.builder || u.boss) continue;
     if (m === 'attack') {
       if (u.order.t !== 'idle') continue;
       const tg = foeTarget(u); if (!tg) continue;
@@ -172,7 +175,11 @@ const sideOk = o => o === P || o === E;
 //   anche sull'acqua, gli aerei ovunque). La casella del punto deve essere valida; se le caselle libere o il limite di
 //   UNIT_CAP mezzi non bastano ne compaiono meno. La Macchina di Villo e il bombardiere non si fanno comparire;
 //   { struct: tipo di STRUCTS }: un edificio finito centrato sul punto, se il posto è libero (le regole di canPlace,
-//   senza quella dell'esplorato; la pompa solo su un giacimento).
+//   senza quella dell'esplorato; la pompa solo su un giacimento);
+//   { boss: chiave di BOSSES }: solo per il Direttorio, un boss delle operazioni nel punto, se il posto è valido per
+//   lui (spawnBoss in boss.js: il Treno solo su una mappa con la ferrovia, cioè mai nel poligono; il Leviatano in acqua
+//   profonda; la Fortezza su 4×4 caselle libere). Nel poligono il boss è subito attivo e segue il comportamento dei
+//   nemici («Fermi», «Difendono», «Attaccano»).
 // Niente eventi né statistiche di produzione. Restituisce gli id creati, oppure null se la richiesta non è valida (lato,
 // punto, progetto, numero, grado, tipo, posto occupato, limite di mezzi).
 export function sandboxSpawn(owner, spec, x, y) {
@@ -180,6 +187,11 @@ export function sandboxSpawn(owner, spec, x, y) {
   const tx = ftile(x), ty = ftile(y);
   if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return null;
   avoidReset();
+  if (spec.boss != null) {
+    if (owner !== E || !Object.prototype.hasOwnProperty.call(BOSSES, spec.boss)) return null;
+    const b = spawnBoss(spec.boss, x, y);
+    return b ? [b.id] : null;
+  }
   if (spec.struct != null) {
     const D = STRUCTS[spec.struct]; if (!D || !Object.prototype.hasOwnProperty.call(STRUCTS, spec.struct)) return null;
     const sx = tx - Math.floor((D.w - 1) / 2), sy = ty - Math.floor((D.h - 1) / 2);
@@ -209,7 +221,9 @@ export function sandboxSpawn(owner, spec, x, y) {
 //   enemyMode: 'hold' | 'defend' | 'attack' (un valore sconosciuto è un errore);
 //   baseGod: booleano; hero: false (via la Macchina di Villo) oppure il livello 1–8 (compare accanto al comando o, se
 //   c'è già, passa a quel livello con i punti pieni; grado ed esperienza restano); weather: 'clear' | 'rain' | 'fog'
-//   (fisso, con l'evento weather e l'avviso); night: booleano (solo aspetto); fog: false = nebbia di guerra spenta.
+//   (fisso, con l'evento weather e l'avviso); night: booleano (solo aspetto); fog: false = nebbia di guerra spenta;
+//   moto: true mette la Moto di Villo al posto della Macchina (al livello di hero, che deve essere acceso: altrimenti
+//   è un errore; S.sandbox.moto = true), false rimette la Macchina. Si applica dopo hero.
 // Restituisce S.sandbox (null fuori dal poligono).
 export function sandboxSet(opts = {}) {
   if (!S || !S.sandbox) return null;
@@ -228,6 +242,7 @@ export function sandboxSet(opts = {}) {
   }
   if (opts.night !== undefined) S.night = !!opts.night;
   if (opts.hero !== undefined) setHero(opts.hero);
+  if (opts.moto !== undefined) setMoto(opts.moto);
   if (opts.fog !== undefined) { sb.fog = opts.fog !== false; updateFog(); }
   return sb;
 }
@@ -238,7 +253,7 @@ function setHero(v) {
   const cur = S.hero && S.hero.id ? ent(S.hero.id) : null;
   if (!on) {
     if (cur && !cur.dead) { cur.dead = true; idx.delete(cur.id); }
-    S.hero = null; S.sandbox.hero = false;
+    S.hero = null; S.sandbox.hero = false; delete S.sandbox.moto;
     return;
   }
   if (cur && !cur.dead) {
@@ -249,9 +264,29 @@ function setHero(v) {
     const hq = S.ents.find(e => !e.dead && e.owner === P && e.type === 'hq' && e.built >= 1);
     let at = hq && heroSpot(hq);
     if (!at) { const f = nearestFree(B0.x, B0.y + 2, false, 12); at = f && [(f[0] + 0.5) * TILE, (f[1] + 0.5) * TILE]; }
-    if (at) makeHero(at[0], at[1]);
+    if (at) { const u = makeHero(at[0], at[1], !!S.sandbox.moto); if (u.moto) motoArrives(u); }
   }
   S.sandbox.hero = lv;
+}
+// Moto di Villo nel poligono: sostituisce il mezzo di Villo in campo (stesso posto, punti pieni; grado ed esperienza
+// restano), oppure lo mette accanto al comando se Villo è dal carrozziere.
+function setMoto(v) {
+  if (typeof v !== 'boolean') throw new Error(`Valore di moto non valido: ${JSON.stringify(v)}`);
+  if (!S.sandbox.hero || !S.hero) { if (!v) return; throw new Error('Per la moto serve Villo in campo (hero).'); }
+  if (v) S.sandbox.moto = true; else delete S.sandbox.moto;
+  const cur = S.hero.id ? ent(S.hero.id) : null;
+  if (cur && !cur.dead && !!cur.moto === v) return;
+  let at = null;
+  if (cur && !cur.dead) { at = [cur.x, cur.y]; S.hero.xp = cur.xp; S.hero.rank = cur.rank; cur.dead = true; idx.delete(cur.id); }
+  S.hero.id = 0; S.hero.down = false; S.hero.backAt = null; delete S.hero.next;
+  if (!at) {
+    const hq = S.ents.find(e => !e.dead && e.owner === P && e.type === 'hq' && e.built >= 1);
+    at = hq && heroSpot(hq);
+    if (!at) { const f = nearestFree(B0.x, B0.y + 2, false, 12); at = f && [(f[0] + 0.5) * TILE, (f[1] + 0.5) * TILE]; }
+  }
+  if (!at) return;
+  const u = makeHero(at[0], at[1], v);
+  if (v) motoArrives(u);
 }
 // Toglie senza effetti né statistiche tutti i mezzi del lato: per il giocatore i mezzi armati (restano genieri, la
 // Macchina di Villo, che ha il suo interruttore, e gli edifici); per il Direttorio tutti i mezzi e tutti gli edifici.
@@ -267,7 +302,7 @@ export function sandboxClear(owner) {
     if (e.kind === 'struct') { if (e.queue) e.queue.length = 0; e.rs = null; }
     if (e.kind === 'unit' ? owner === P && (e.builder || e.hero) : owner === P) continue;
     e.dead = true; idx.delete(e.id); n++;
-    if (e.kind === 'struct') markOcc(e, 0);
+    if (e.kind === 'struct' || e.fixed) markOcc(e, 0);
   }
   if (n) S.ents = S.ents.filter(e => !e.dead);
   let j = 0; for (const p of proj) if (p.owner !== owner) proj[j++] = p; proj.length = j;

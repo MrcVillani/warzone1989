@@ -105,3 +105,17 @@ in 11,1 min con 6,8 mezzi persi (prima 5 su 6 e 76,7 persi). `HERO_POWER` è il 
 - Il bombardiere vola a 65 (non 75): più veloce passava quasi sempre sopra le torri.
 - Punti aperti, da tarare dopo le prove del proprietario: una bomba che arriva rade al suolo una base (13–16
   edifici); 2 torri e 3 carri contraerea abbattono quasi tutti gli elicotteri in circa 8 s.
+
+## Piano 11: operazioni speciali e superboss
+
+- Autoplay a «Veterano» (3 partite per operazione): Ferro sul Serra vinta 2 su 3 (mediana 19,8 min), Binario morto
+  3 su 3 (20,0 min), Acque nere 3 su 3 (16,0 min), Il cuore d'acciaio 3 su 3 (18,2 min), Ali nere 3 su 3 (15,2 min).
+  La sola Macchina di Villo non vince mai: contro i boss fa danno ÷100.
+- Il Colosso si mette in marcia dopo 780 s; il briefing ricava i minuti dal dato.
+- Moto di Villo (scelta del proprietario: «mille volte più potente»): dall'arrivo della moto alla vittoria servono
+  13,7–16,5 s, da sola e illesa, a livello difficile. È voluto: la moto arriva solo dopo che la Macchina è stata
+  distrutta. La Sgasata non colpisce i boss, altrimenti li distruggerebbe in circa 2 s da lontano e il cazzotto non
+  si vedrebbe.
+
+> **Da verificare:** a «Comandante» Binario morto con seme 0 non era finita dopo 40 min (Treno al 77%).
+

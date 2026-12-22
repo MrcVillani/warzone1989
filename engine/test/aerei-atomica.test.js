@@ -232,8 +232,9 @@ test('danno contro gli aerei: solo le armi con aa, con il loro fattore; Contraer
   assert.equal(canHit(null, ground), false);
   // senza arma (la bomba atomica) il danno vale anche per gli aerei
   assert.equal(hitDamage(air, 100, null), 100);
-  // la Macchina di Villo non colpisce gli aerei (Bassi a palla senza aa)
-  assert.equal(canHit(WEAPONS.VILLO, air), false);
+  // la Macchina di Villo colpisce anche gli aerei, a danno pieno (Bassi a palla con aa 1, piano 11 fase C)
+  assert.equal(canHit(WEAPONS.VILLO, air), true);
+  assert.equal(WEAPONS.VILLO.aa, 1);
 });
 
 test('danno ad area: mortaio e lanciafiamme non toccano gli aerei, i razzi sì (con il fattore aa)', () => {
@@ -665,6 +666,8 @@ test('atomica: la Macchina di Villo sopravvive e l’IA non la sceglie come bers
   const b = makeUnit(E, NUKE.design, hero.x + 8 * TILE, hero.y);
   assert.ok(orderNuke(E, b.id, hero.x, hero.y));
   hero.gx = hero.x; hero.gy = hero.y;
+  // la Macchina di Villo ora colpisce gli aerei (aa 1): la teniamo ferma e senza sparare, o abbatte il bombardiere
+  hero.cd = 1e9;
   const before = stepToBoom();
   assert.ok(!hero.dead, 'sopravvive');
   const d = edist({ x: S.nukes[0].x, y: S.nukes[0].y }, hero);

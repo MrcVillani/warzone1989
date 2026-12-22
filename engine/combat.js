@@ -1,8 +1,9 @@
 // Distanze, bersagli, danni, colpi e proiettili.
-import { TILE, P, E, STRUCTS, WEAPONS, RANKS, RANK_XP } from './data.js';
+import { TILE, P, E, STRUCTS, WEAPONS, RANKS, RANK_XP, HERO, HERO_POWER, BOSSES } from './data.js';
 import { S, idx, proj, emit, ent, armorOf, canSee, markOcc, dmgMul, weatherNow, gainXp, heroLevel, weaponOf, canHit } from './world.js';
 import { noteKill, heroDown } from './mission.js';
 import { sbHit, sbKill, sbGod } from './sandbox.js';
+import { bossDamage, bossDown } from './boss.js';
 import { angDiff, turnToward, ftile, gridRef } from './util.js';
 
 // Distanza dal bordo del bersaglio: rettangolo per gli edifici, cerchio per i mezzi.
@@ -23,7 +24,7 @@ export function nearestEnemy(u, R, minR, w = weaponOf(u)) {
   for (const e of S.ents) {
     if (e.dead || e.owner === u.owner) continue;
     if (Math.abs(e.x - u.x) > R + 100 || Math.abs(e.y - u.y) > R + 100) continue;
-    if (w ? !canHit(w, e) : e.air) continue;
+    if (w ? !canHit(w, e, u) : e.air) continue;
     const d = edist(u, e); if (d > R || (minR && d < minR * TILE)) continue;
     if (!canSee(u.owner, e)) continue;
     const armed = (e.kind === 'unit' && !e.builder) || e.type === 'tower';
@@ -52,8 +53,13 @@ export function hitDamage(t, dmg, w) {
 // src (facoltativo): id del mezzo o dell'edificio che ha sparato; se il colpo distrugge il bersaglio, l'esperienza
 // va a lui (vedi kill). Nel poligono di prova il colpo entra nelle misure e, con «Base invincibile», gli edifici del
 // giocatore non perdono punti.
+// Boss delle operazioni: il colpo passa a bossDamage (boss.js, parti e regole dei boss); i colpi di un boss alla
+// Macchina di Villo valgono HERO_POWER volte (contro i boss Villo conta senza il fattore, vedi BOSS_RULES); non quelli
+// alla Moto di Villo, che durante il cazzotto (punch) non prende danni.
 export function damage(t, dmg, owner, w, src) {
-  if (!t || t.dead) return;
+  if (!t || t.dead || t.punch) return; // la Moto di Villo durante il cazzotto non si tocca
+  if (t.boss) { bossDamage(t, dmg, owner, w, src); return; }
+  if (t.hero && !t.moto && src) { const s = ent(src); if (s && s.boss) dmg *= HERO_POWER; }
   const h = hitDamage(t, dmg, w);
   if (S.sandbox) { sbHit(t, h, owner, src); if (!sbGod(t)) t.hp -= h; }
   else t.hp -= h;
@@ -64,7 +70,10 @@ export function damage(t, dmg, owner, w, src) {
     emit('ping', { x: t.x, y: t.y });
   }
   if (t.owner === E) S.ai.alert = { x: t.x, y: t.y, t: S.time };
-  else if (S.aiP) S.aiP.alert = { x: t.x, y: t.y, t: S.time };
+  else if (S.aiP) {
+    S.aiP.alert = { x: t.x, y: t.y, t: S.time };
+    const s = t.boss || !src ? null : ent(src); if (s && s.boss && BOSSES[s.boss].far) S.aiP.alert.far = true;
+  }
   if (t.hp <= 0) kill(t, owner, src);
 }
 // by: lato che ha distrutto l'entità (per le statistiche); src (facoltativo): id di chi ha dato il colpo di grazia.
@@ -83,8 +92,10 @@ export function kill(e, by, src, quiet, sk) {
     if (e.owner === P && !quiet) emit('toast', { text: `${D.name} ${D.m ? 'distrutto' : 'distrutta'}.`, kind: 'bad' });
     if (e.owner === E && e.type === 'hq' && !quiet) emit('toast', { text: 'Comando nemico distrutto.', kind: 'warn' });
   } else {
-    emit('fx', { k: 'boom', x: e.x, y: e.y, size: e.bomber ? 1.8 : 0.9, owner: e.owner, kind: 'unit', air: !!e.air });
-    if (!e.air) emit('fx', { k: 'scorch', x: e.x, y: e.y, r: 13 });
+    if (e.boss) emit('fx', { k: 'boom', x: e.x, y: e.y, size: 3.5, owner: e.owner, kind: 'unit', air: !!e.air, boss: e.boss });
+    else emit('fx', { k: 'boom', x: e.x, y: e.y, size: e.bomber ? 1.8 : 0.9, owner: e.owner, kind: 'unit', air: !!e.air });
+    if (!e.air) emit('fx', { k: 'scorch', x: e.x, y: e.y, r: e.boss ? e.rad : 13 });
+    if (e.boss) bossDown(e);
     if (e.bomber) emit('toast', e.owner === P ? { text: 'Il nostro bombardiere strategico è stato abbattuto.', kind: 'bad' } : { text: 'Bombardiere strategico nemico abbattuto!', kind: 'warn' });
   }
   if (by != null && by !== e.owner) S.stats.kills[by]++;
@@ -116,13 +127,14 @@ export function explodeAt(x, y, r, dmg, owner, size, w, src, extra) {
 export function fire(x, y, ang, t, w, owner, len, by) {
   const mx = x + Math.cos(ang) * len, my = y + Math.sin(ang) * len;
   const unit = by && by.kind === 'unit' ? by : null, src = by ? by.id : 0;
-  const base = w.hero ? heroLevel().dmg : w.dmg;
+  const base = w.hero ? heroLevel().dmg * (w.moto ? HERO.moto.power : 1) : w.dmg;
   const dmg = base * dmgMul(owner, w.family) * (w.family === 'fire' ? weatherNow().fire : 1) * (unit ? (RANKS[unit.rank] || RANKS[0]).dmg : 1), wk = w.key;
   if (unit) unit.fought = S.time;
   if (w.proj === 'bass') {
     // Bassi a palla: la scarica esplode subito sul bersaglio; ogni bigEvery colpi del mezzo è un colpo grosso.
-    const n = unit ? (unit.shots = (unit.shots || 0) + 1) : 0, big = n > 0 && n % w.bigEvery === 0;
-    const fxk = big ? { hero: true, big: true } : { hero: true };
+    // Sgasata della Moto di Villo: niente colpo grosso, gli fx portano anche moto: true.
+    const n = unit ? (unit.shots = (unit.shots || 0) + 1) : 0, big = w.bigEvery > 0 && n > 0 && n % w.bigEvery === 0;
+    const fxk = w.moto ? { hero: true, moto: true } : big ? { hero: true, big: true } : { hero: true };
     emit('fx', Object.assign({ k: 'flash', x: mx, y: my, s: big ? 9 : 6, w: wk, owner, tx: t.x, ty: t.y }, fxk));
     explodeAt(t.x, t.y, big ? w.bigSplash : w.splash, big ? dmg * w.bigDmg : dmg, owner, big ? 2.4 : 1.5, w, src, fxk);
     return;

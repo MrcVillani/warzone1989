@@ -9,6 +9,7 @@ import { TILE, MW, MH, P, E, NUKE } from './data.js';
 import { S, idx, emit, homeOf, speedMul } from './world.js';
 import { edist, hitDamage, kill } from './combat.js';
 import { sbHit, sbGod, NUKE_KEY } from './sandbox.js';
+import { bossDamage } from './boss.js';
 import { flyTo, followPath } from './sim.js';
 import { setIdle } from './orders.js';
 import { ftile, gridRef, turnToward, angDiff } from './util.js';
@@ -84,11 +85,17 @@ function egressAngle(u, x, y) {
 // radiazione.
 function drop(u, x, y) {
   u.spent = true; u.egress = S.time + NUKE.fall; u.egressAng = egressAngle(u, x, y); u.order = { t: 'home' }; u.path = null;
-  S.nukes.push({ state: 'fall', owner: u.owner, x, y, t: S.time + NUKE.fall, r: NUKE.radius, bomber: u.id });
   S.nukeReady[u.owner] = S.time + NUKE.cooldown;
-  emit('nuke', { state: 'drop', owner: u.owner, x, y, t: S.time, impact: S.time + NUKE.fall });
+  nukeDrop(u.owner, x, y, u.id);
+}
+// Bomba sganciata sul punto (x, y) dal lato owner: cade per NUKE.fall secondi, poi esplode; bomberId: chi l'ha
+// sganciata (immune alla sua bomba). Evento nuke 'drop', segnale e conto alla rovescia. La usano il bombardiere
+// strategico e l'Avvoltoio (boss.js); l'attesa del lato (S.nukeReady) la mette solo il bombardiere.
+export function nukeDrop(owner, x, y, bomberId) {
+  S.nukes.push({ state: 'fall', owner, x, y, t: S.time + NUKE.fall, r: NUKE.radius, bomber: bomberId || 0 });
+  emit('nuke', { state: 'drop', owner, x, y, t: S.time, impact: S.time + NUKE.fall });
   emit('ping', { x, y });
-  emit('toast', u.owner === E
+  emit('toast', owner === E
     ? { text: `Bomba atomica nemica sganciata sul settore ${sector(x, y)}: ${NUKE.fall} secondi all’impatto!`, kind: 'bad' }
     : { text: `Bomba atomica sganciata sul settore ${sector(x, y)}: ${NUKE.fall} secondi all’impatto.`, kind: 'warn' });
 }
@@ -100,8 +107,10 @@ function boom(n) {
   const R = NUKE.radius * TILE, lost = { struct: 0, unit: 0 }, killed = { struct: 0, unit: 0 };
   emit('nuke', { state: 'boom', owner: n.owner, x: n.x, y: n.y, t: S.time, r: NUKE.radius });
   for (const e of S.ents) {
-    if (e.dead || e.id === n.bomber || Math.abs(e.x - n.x) > R + 100 || Math.abs(e.y - n.y) > R + 100) continue;
+    if (e.dead || e.punch || e.id === n.bomber || Math.abs(e.x - n.x) > R + 100 || Math.abs(e.y - n.y) > R + 100) continue;
     const d = edist({ x: n.x, y: n.y }, e); if (d >= R) continue;
+    // I boss prendono la loro quota (BOSS_RULES.nuke), sulle parti come ogni colpo.
+    if (e.boss) { bossDamage(e, NUKE.dmg * (1 - d / R), n.owner, null, 0, NUKE_KEY); continue; }
     const h = hitDamage(e, NUKE.dmg * (1 - d / R), null);
     // Poligono di prova: misure e «Base invincibile».
     if (S.sandbox) sbHit(e, h, n.owner, 0, NUKE_KEY);
@@ -120,7 +129,7 @@ function boom(n) {
 function radiation(n, dt) {
   const R = n.r * TILE;
   for (const e of S.ents) {
-    if (e.dead || e.kind !== 'unit' || e.id === n.bomber || Math.abs(e.x - n.x) > R || Math.abs(e.y - n.y) > R || Math.hypot(e.x - n.x, e.y - n.y) > R) continue;
+    if (e.dead || e.kind !== 'unit' || e.boss || e.punch || e.id === n.bomber || Math.abs(e.x - n.x) > R || Math.abs(e.y - n.y) > R || Math.hypot(e.x - n.x, e.y - n.y) > R) continue;
     if (S.sandbox) sbHit(e, NUKE.fallout.dps * dt, n.owner, 0, NUKE_KEY);
     e.hp -= NUKE.fallout.dps * dt; e.fought = S.time;
     if (e.hp <= 0) kill(e, n.owner, 0, false, NUKE_KEY);

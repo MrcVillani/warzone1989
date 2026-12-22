@@ -1,5 +1,6 @@
 // Contenuto del cassetto nella disposizione B (telefono e schermi bassi): tessere grandi al posto delle righe del
 // pannello del computer. Stessi pulsanti (data-act) e stesse regole del motore: cambia solo come si presentano.
+import { drawBossIcon } from './boss-art.js';
 import {
   P, CHASSIS, PROPS, WEAPONS, STRUCTS, BUILD_ORDER, TECH, TECH_BY, BUILDER, TIERS, TIER_GATE, FAMILIES, NUKE,
   S, dStats, designName, tierAvail, tierDone, tierCap, techBlockReason, towerWeapon, bomberBlockReason,
@@ -141,6 +142,8 @@ export function tilesFor(tab) { return tab === 'build' ? tilesBuild() : tab === 
 
 // Disegna i mezzi nelle tessere con la stessa funzione della mappa, inquadrati per intero (canna compresa).
 export function paintTiles(root) {
+  // sagome dei superboss (poligono, scheda «Nemici» · Boss)
+  for (const c of root.querySelectorAll('canvas[data-boss]')) { const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); drawBossIcon(g, c.dataset.boss, c.width, c.height, getComputedStyle(document.documentElement).getPropertyValue('--boss-hi').trim() || '#ffb4a8'); }
   for (const c of root.querySelectorAll('canvas[data-veh]')) {
     const [cc, p, w] = c.dataset.veh.split(','), d = { c: cc, p, w };
     if (!CHASSIS[cc] || !PROPS[p] || !WEAPONS[w]) continue;

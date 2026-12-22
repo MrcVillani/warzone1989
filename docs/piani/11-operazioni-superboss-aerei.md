@@ -87,6 +87,27 @@ quali sono vinte e il miglior tempo. In ognuna c'è la **Macchina di Villo** (li
   vita grande in alto con le fasi, avvisi a ogni fase, musica al culmine durante lo scontro, morte con esplosione
   enorme a più fasi e rallentatore di un secondo.
 
+### Villo in moto (aggiunta del proprietario)
+
+Nelle operazioni con il superboss, quando la Macchina di Villo viene distrutta Villo «si incazza»: invece di aspettare
+il ritorno della macchina, spunta subito alla base **in moto** e lì è **strapotente**: mille volte più potente della
+Macchina, «spacca tutto, distrugge tutto».
+
+- La **Moto di Villo** (disegno originale, nessun marchio vero) compare accanto al comando con un avviso
+  («Villo si è incazzato!») e un arrivo spettacolare; è velocissima.
+- Potenza: danno e punti ×1000 rispetto alla Macchina dello stesso livello, senza la riduzione di `BOSS_RULES`.
+  Ogni nemico che tocca salta.
+- **Il cazzotto**: arrivata vicino al boss, Villo scende dalla moto e gli tira un cazzotto che lo distrugge del
+  tutto, con un'animazione «spaziale» diversa per ogni boss (il Colosso ribaltato, il Treno che deraglia con i vagoni
+  in aria, il Leviatano sollevato dal lago con un'onda, la cupola della Fortezza che va in pezzi, l'Avvoltoio colpito
+  in salto e abbattuto). Poi risale in moto.
+- Se la moto viene distrutta torna la macchina dopo il solito `HERO.respawn`; alla distruzione successiva della
+  macchina torna la moto.
+- Solo nelle operazioni: campagna, schermaglia e poligono non cambiano (nel poligono c'è l'interruttore per provarla).
+- Contratto: `HERO.moto`; entità della Macchina con `moto: true`; evento `hero` con `state: 'moto'` e
+  `state: 'punch'` (`{ boss, eid, x, y, t }`, durata del cazzotto); il boss distrutto dal cazzotto manda `boss`
+  `down` con `by: 'punch'`; `sandboxSet({ hero, moto })`.
+
 ## Contratto tra motore e client
 
 - **Aerei**: `PROPS.AIR` (`air: true`); sui mezzi `u.air`; `WEAPONS[].aa` (fattore contro gli aerei, assente = non

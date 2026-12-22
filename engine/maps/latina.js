@@ -109,6 +109,9 @@ export default {
   rows,
   // Brigata Aurora al lido (sud-ovest), Direttorio Ferreo a Latina Scalo, ai piedi dei Lepini (nord-est).
   bases: [{ x: 13, y: 43 }, { x: 46, y: 12 }],
+  // Tracciato della ferrovia Roma–Napoli (caselle, in ordine da nord-ovest a sud-est): sul disegno è la massicciata
+  // di terra (':'); serve solo al Treno corazzato dell'operazione «Binario morto» (la schermaglia non lo usa).
+  rail: [[42, 0], [46, 4], [47, 6], [54, 13], [56, 15], [58, 16], [59, 17], [60, 19], [61, 21], [63, 23]],
   // Nomi dei luoghi (facoltativo, per etichette o briefing): casella di riferimento.
   places: [
     { name: 'Piazza del Popolo', x: 33, y: 34 },
