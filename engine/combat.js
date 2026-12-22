@@ -55,11 +55,11 @@ export function hitDamage(t, dmg, w) {
 // giocatore non perdono punti.
 // Boss delle operazioni: il colpo passa a bossDamage (boss.js, parti e regole dei boss); i colpi di un boss alla
 // Macchina di Villo valgono HERO_POWER volte (contro i boss Villo conta senza il fattore, vedi BOSS_RULES); non quelli
-// alla Moto di Villo, che durante il cazzotto (punch) non prende danni.
+// alla Vecchia di Villo, che durante il colpo finale (punch: megalaser e cazzotto) non prende danni.
 export function damage(t, dmg, owner, w, src) {
-  if (!t || t.dead || t.punch) return; // la Moto di Villo durante il cazzotto non si tocca
+  if (!t || t.dead || t.punch) return; // la Vecchia di Villo durante il colpo finale non si tocca
   if (t.boss) { bossDamage(t, dmg, owner, w, src); return; }
-  if (t.hero && !t.moto && src) { const s = ent(src); if (s && s.boss) dmg *= HERO_POWER; }
+  if (t.hero && !t.vecchia && src) { const s = ent(src); if (s && s.boss) dmg *= HERO_POWER; }
   const h = hitDamage(t, dmg, w);
   if (S.sandbox) { sbHit(t, h, owner, src); if (!sbGod(t)) t.hp -= h; }
   else t.hp -= h;
@@ -127,14 +127,14 @@ export function explodeAt(x, y, r, dmg, owner, size, w, src, extra) {
 export function fire(x, y, ang, t, w, owner, len, by) {
   const mx = x + Math.cos(ang) * len, my = y + Math.sin(ang) * len;
   const unit = by && by.kind === 'unit' ? by : null, src = by ? by.id : 0;
-  const base = w.hero ? heroLevel().dmg * (w.moto ? HERO.moto.power : 1) : w.dmg;
+  const base = w.hero ? heroLevel().dmg * (w.vecchia ? HERO.vecchia.power : 1) : w.dmg;
   const dmg = base * dmgMul(owner, w.family) * (w.family === 'fire' ? weatherNow().fire : 1) * (unit ? (RANKS[unit.rank] || RANKS[0]).dmg : 1), wk = w.key;
   if (unit) unit.fought = S.time;
   if (w.proj === 'bass') {
     // Bassi a palla: la scarica esplode subito sul bersaglio; ogni bigEvery colpi del mezzo è un colpo grosso.
-    // Sgasata della Moto di Villo: niente colpo grosso, gli fx portano anche moto: true.
+    // Sgasata della Vecchia di Villo: niente colpo grosso, gli fx portano anche vecchia: true.
     const n = unit ? (unit.shots = (unit.shots || 0) + 1) : 0, big = w.bigEvery > 0 && n > 0 && n % w.bigEvery === 0;
-    const fxk = w.moto ? { hero: true, moto: true } : big ? { hero: true, big: true } : { hero: true };
+    const fxk = w.vecchia ? { hero: true, vecchia: true } : big ? { hero: true, big: true } : { hero: true };
     emit('fx', Object.assign({ k: 'flash', x: mx, y: my, s: big ? 9 : 6, w: wk, owner, tx: t.x, ty: t.y }, fxk));
     explodeAt(t.x, t.y, big ? w.bigSplash : w.splash, big ? dmg * w.bigDmg : dmg, owner, big ? 2.4 : 1.5, w, src, fxk);
     return;

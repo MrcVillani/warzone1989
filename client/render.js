@@ -28,7 +28,7 @@ import { isAir, isBomber, isAirDesign, airPose, drawAir, drawAirShadow, airWash,
 import { drawNukeGround, drawNukeAir, drawNukeFlash, drawNukeAim, nukeLight, nukeLights, nukeFronts, resetNuke, nukeState } from './nuke.js';
 import { trackedBombers } from './alerts.js';
 import { drawSpawn } from './poligono.js';
-import { drawMoto, drawMotoWreck, drawMotoGround, drawMotoFx, drawPunch, drawMotoFlash, motoLights, resetMoto } from './moto.js';
+import { drawVecchia, drawVecchiaWreck, drawVecchiaGround, drawVecchiaFx, drawVecchiaTop, drawVecchiaFlash, vecchiaLights, resetVecchia } from './vecchia.js';
 import { isBoss, bossesInView, drawBossGround, drawBossUnits, drawBossAbove, drawBossAir, drawBossFlash, bossLights, miniBoss, cinemaFog } from './boss.js';
 
 export { spawnFx, updParts, unitSpawned, structPlaced, structBuilt, mark } from './effects.js';
@@ -101,7 +101,7 @@ export function updateFogImage() {
 // Nuova mappa o partita caricata (evento «world» del motore): via tutto lo stato visivo della partita precedente.
 // I tempi di S ripartono da capo, quindi un segnale o un'animazione rimasti avrebbero un'età senza senso.
 export function resetFx() {
-  resetEffects(); resetAnim(); weatherReset(); resetHero(); resetNuke(); resetMoto();
+  resetEffects(); resetAnim(); weatherReset(); resetHero(); resetNuke(); resetVecchia();
   barBg.length = 0; barCol.clear(); burnList.length = 0;
 }
 // Stato del disegno per i test: modo di cottura del terreno, pezzi pronti, visuale pronta.
@@ -143,8 +143,8 @@ function drawUnit(g, u, t, ct, k, dt, Q, rm, run, night) {
     g.translate(-5, 0); truckArm(g, u.owner, u.working && !rm ? Math.sin(t * 4) * 0.7 : 0.25);
   } else if (u.hero) {
     // Macchina di Villo: sagoma propria e parti vive (hero.js); x e y con l'arrivo dalla base
-    // (in moto: la Moto di Villo, moto.js)
-    (u.moto ? drawMoto : drawHero)(g, u, a < 0.6 ? { ...v, x, y } : v, TF, { k, aq: Q.aq, night, lite: lo, rm, run, dt, ct });
+    // (la Vecchia di Villo: vecchia.js)
+    (u.vecchia ? drawVecchia : drawHero)(g, u, a < 0.6 ? { ...v, x, y } : v, TF, { k, aq: Q.aq, night, lite: lo, rm, run, dt, ct });
   } else {
     // beccheggio: lo scafo si accorcia o si allunga appena, la torretta scivola avanti o indietro
     // livrea del grado cotta nella sagoma (in minima solo i bordi dell'asso); neon, coda di volpe e scintillio vivi
@@ -343,7 +343,7 @@ export function render(now) {
   for (const e of seenStructs) structShadow(g, e);
   const so = { t, now: ct, k, aq: Q.aq, night: tinted, tinted, rm };
   for (const r of ruins) if (inView(r.x, r.y, 110)) drawRuin(g, r, so);
-  for (const w of fxs.wrecks) if (inView(w.x, w.y, w.air ? 120 : 40) && !(w.air && w.t < w.air.dur)) (w.air ? drawAirWreck : w.moto ? drawMotoWreck : w.hero ? drawHeroWreck : drawWreck)(g, w, t, TF, lvl === 0);
+  for (const w of fxs.wrecks) if (inView(w.x, w.y, w.air ? 120 : 40) && !(w.air && w.t < w.air.dur)) (w.air ? drawAirWreck : w.vecchia ? drawVecchiaWreck : w.hero ? drawHeroWreck : drawWreck)(g, w, t, TF, lvl === 0);
   burnList.length = 0;
   for (const e of seenStructs) {
     const st = fxs.settle.get(e.id), a = st ? ct - st.t0 : 9;
@@ -368,12 +368,12 @@ export function render(now) {
   seenBoss = bossesInView(inView);
   const bo = { t, ct, dt, rm, lite: lvl === 0, night, TF, run };
   drawBossGround(g, seenBoss, bo, inView);
-  drawMotoGround(g, inView);
+  drawVecchiaGround(g, inView);
   // 3. notte: il mondo fin qui per la tela della luce (fari, lampade, finestre, fuochi)
   if (lightOn) {
     const units = seenUnits.map(u => { const v = poseOf(u.id); return { u, x: v ? v.x : u.x, y: v ? v.y : u.y, a: v ? v.a : u.ang }; });
     for (const u of seenAir) { const v = poseOf(u.id); units.push({ u, x: v ? v.x : u.x, y: v ? v.y : u.y, a: v ? v.a : u.ang, air: true }); }
-    nightLight(g, cv, { units, structs: seenStructs, fx: fxs.fx, wrecks: fxs.wrecks, ruins, parts: fxs.parts, proj, burning: burnList, t, vr, tf: TF, neon: lvl > 0, lights: heroLights().concat(nukeLights(), bossLights(), motoLights()), flash: Math.max(rm ? 0 : heroFlash(), nukeLight()) });
+    nightLight(g, cv, { units, structs: seenStructs, fx: fxs.fx, wrecks: fxs.wrecks, ruins, parts: fxs.parts, proj, burning: burnList, t, vr, tf: TF, neon: lvl > 0, lights: heroLights().concat(nukeLights(), bossLights(), vecchiaLights()), flash: Math.max(rm ? 0 : heroFlash(), nukeLight()) });
     home(g);
   }
   // 4. punti di raduno, anelli di selezione, mezzi, proiettili
@@ -416,7 +416,7 @@ export function render(now) {
   drawSmoke(g, inView, night);
   drawHot(g, inView, t, burnList, Q.glow, at, home);
   drawHeroFx(g, inView, t);
-  drawMotoFx(g, inView, t);
+  drawVecchiaFx(g, inView, t);
   drawBossAbove(g, seenBoss, bo, inView); home(g);
   if (night) {
     // finestre accese, luci di segnalazione e fari a piena luce
@@ -429,8 +429,8 @@ export function render(now) {
     for (const e of seenUnits) {
       if (e.owner !== P || isAir(e)) continue;
       const v = poseOf(e.id), { L, W } = unitDims(e), c = Math.cos(v ? v.a : e.ang), s = Math.sin(v ? v.a : e.ang), ux = v ? v.x : e.x, uy = v ? v.y : e.y;
-      // la Moto di Villo ha un faro solo, al centro, e il fanale rosso
-      if (e.moto) { glow(g, ux + c * L / 2, uy + s * L / 2, 6, 0.9, GLOW_W); glow(g, ux - c * L / 2, uy - s * L / 2, 3.4, 0.85, RED); continue; }
+      // la Vecchia di Villo ha i fari tondi, grandi e giallini
+      if (e.vecchia) { for (const sd of [-1, 1]) { glow(g, ux + c * L * 0.45 - s * sd * W * 0.33, uy + s * L * 0.45 + c * sd * W * 0.33, 6, 0.95, GLOW_W); glow(g, ux + c * L * 1.3 - s * sd * W * 0.6, uy + s * L * 1.3 + c * sd * W * 0.6, 16, 0.35, GLOW_W); glow(g, ux - c * L / 2 - s * sd * W * 0.35, uy - s * L / 2 + c * sd * W * 0.35, 3.2, 0.85, RED); } continue; }
       for (const sd of [-1, 1]) glow(g, ux + c * L / 2 - s * sd * W * 0.35, uy + s * L / 2 + c * sd * W * 0.35, 4, 0.8, GLOW_W);
       // la Macchina di Villo ha anche i fanali rossi dietro
       if (e.hero) for (const sd of [-1, 1]) glow(g, ux - c * L / 2 - s * sd * W * 0.34, uy - s * L / 2 + c * sd * W * 0.34, 3.2, 0.8, RED);
@@ -457,12 +457,12 @@ export function render(now) {
   drawNukeAir(g, inView, ct, rm, TF);
   home(g);
   drawBossAir(g, seenBoss, bo); home(g);
-  drawPunch(g, ao); home(g);
+  drawVecchiaTop(g, ao); home(g);
   drawRain(g, cw, ch, dpr, dt, lvl, rm, night);
   if (!rm) drawHeroFlash(g, cv.width, cv.height);
   drawNukeFlash(g, cv.width, cv.height);
   drawBossFlash(g, cv.width, cv.height, dt);
-  if (!rm) drawMotoFlash(g, cv.width, cv.height);
+  if (!rm) drawVecchiaFlash(g, cv.width, cv.height);
   home(g);
   for (const f of fxs.fx) if (f.k === 'mark') drawMark(g, f, rm);
   // nomi dei luoghi delle mappe disegnate: sopra la nebbia, sotto barre e selezioni; solo da vicino

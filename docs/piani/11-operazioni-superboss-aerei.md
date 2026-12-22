@@ -87,26 +87,23 @@ quali sono vinte e il miglior tempo. In ognuna c'è la **Macchina di Villo** (li
   vita grande in alto con le fasi, avvisi a ogni fase, musica al culmine durante lo scontro, morte con esplosione
   enorme a più fasi e rallentatore di un secondo.
 
-### Villo in moto (aggiunta del proprietario)
+### La Vecchia di Villo (aggiunta del proprietario, sostituisce la moto)
 
-Nelle operazioni con il superboss, quando la Macchina di Villo viene distrutta Villo «si incazza»: invece di aspettare
-il ritorno della macchina, spunta subito alla base **in moto** e lì è **strapotente**: mille volte più potente della
-Macchina, «spacca tutto, distrugge tutto».
+Nelle operazioni con il superboss, quando la Macchina di Villo esplode non arriva più la moto: arriva **la vecchia
+utilitaria di Villo** («la Vecchia», una piccola tre porte anni '80 scolorita, ammaccata e con la ruggine; disegno
+originale, nessun nome o marchio vero) che corre a salvarlo. È **500 volte più potente della Macchina**.
 
-- La **Moto di Villo** (disegno originale, nessun marchio vero) compare accanto al comando con un avviso
-  («Villo si è incazzato!») e un arrivo spettacolare; è velocissima.
-- Potenza: danno e punti ×1000 rispetto alla Macchina dello stesso livello, senza la riduzione di `BOSS_RULES`.
-  Ogni nemico che tocca salta.
-- **Il cazzotto**: arrivata vicino al boss, Villo scende dalla moto e gli tira un cazzotto che lo distrugge del
-  tutto, con un'animazione «spaziale» diversa per ogni boss (il Colosso ribaltato, il Treno che deraglia con i vagoni
-  in aria, il Leviatano sollevato dal lago con un'onda, la cupola della Fortezza che va in pezzi, l'Avvoltoio colpito
-  in salto e abbattuto). Poi risale in moto.
-- Se la moto viene distrutta torna la macchina dopo il solito `HERO.respawn`; alla distruzione successiva della
-  macchina torna la moto.
-- Solo nelle operazioni: campagna, schermaglia e poligono non cambiano (nel poligono c'è l'interruttore per provarla).
-- Contratto: `HERO.moto`; entità della Macchina con `moto: true`; evento `hero` con `state: 'moto'` e
-  `state: 'punch'` (`{ boss, eid, x, y, t }`, durata del cazzotto); il boss distrutto dal cazzotto manda `boss`
-  `down` con `by: 'punch'`; `sandboxSet({ hero, moto })`.
+- Compare accanto al comando con la scritta «ARRIVA LA VECCHIA DI VILLO», clacson e sgommata; senza ordini va da sola
+  verso il boss. Danno e punti ×500 rispetto alla Macchina dello stesso livello; contro i boss niente riduzione di
+  `BOSS_RULES`. I suoi colpi non toccano i boss: i boss li finisce solo il colpo finale.
+- **Colpo finale**: a 4 caselle dal boss la Vecchia si ferma (invulnerabile, e il boss resta «stordito»: non spara) e dal tetto si apre il **megalaser**:
+  carica, raggio enorme sul boss per `laser` secondi; poi Villo scende e tira il **cazzotto**, che distrugge il boss
+  con il finale animato diverso per ogni boss (quelli già fatti).
+- Se la Vecchia viene distrutta, la Macchina torna dopo `HERO.respawn`; alla distruzione successiva torna la Vecchia.
+- Solo nelle operazioni; nel poligono c'è l'interruttore «La Vecchia».
+- Contratto: `HERO.vecchia`; entità con `vecchia: true`; evento `hero` con `state` `vecchia` (arrivo), `laser`
+  (`{ boss, eid, x, y, t }`) e `punch`; `u.punch` con la fase (`laser` o `punch`); `boss` `down` con `by: 'punch'`;
+  `sandboxSet({ vecchia })`. La moto e i suoi campi (`moto`, `HERO.moto`) spariscono.
 
 ## Contratto tra motore e client
 

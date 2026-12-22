@@ -30,10 +30,10 @@ export function cmdMove(units, wx, wy, amove) {
 }
 // I genieri, i mezzi con modulo riparazione e il bombardiere non attaccano: l'ordine li lascia come sono; così pure i
 // mezzi la cui arma non può colpire il bersaglio (un aereo senza `aa`, o un bersaglio a terra per la sola contraerea).
-// La Moto di Villo accetta l'ordine contro un boss: lo raggiunge e gli tira il cazzotto.
+// La Vecchia di Villo accetta l'ordine contro un boss: lo raggiunge e gli tira il cazzotto.
 export function cmdAttack(units, t) {
   for (const u of units) {
-    if (u.builder || u.bomber || u.boss || (u.d && WEAPONS[u.d.w].heal) || (!canHit(weaponOf(u), t, u) && !(u.moto && t.boss))) continue;
+    if (u.builder || u.bomber || u.boss || (u.d && WEAPONS[u.d.w].heal) || (!canHit(weaponOf(u), t, u) && !(u.vecchia && t.boss))) continue;
     u.order = { t: 'attack', id: t.id }; u.tgt = t.id; u.path = null; u.chaseT = 0;
   }
 }

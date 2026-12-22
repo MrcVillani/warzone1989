@@ -101,7 +101,7 @@ function boom(x, y, size, kind) {
       t: 0, life: WRECK_LIFE[lvl] * (rm ? 0.7 : 1), ph: Math.random() * 6, fly,
       // burn: quota della vita in cui il relitto brucia (la metà sotto la pioggia); rank, owner: il relitto di un
       // veterano conserva le cromature, quello di un asso anche l'alettone
-      burn: 0.3 * burnK(), rank: u && !u.builder ? u.rank || 0 : 0, owner: u ? u.owner : 0, hero: !!(u && u.hero), moto: !!(u && u.moto),
+      burn: 0.3 * burnK(), rank: u && !u.builder ? u.rank || 0 : 0, owner: u ? u.owner : 0, hero: !!(u && u.hero), vecchia: !!(u && u.vecchia),
     });
   } else if (kind === 'struct') {
     // edificio che crolla a fasi (structs.js): qui solo l'inizio, polvere e detriti arrivano in updParts

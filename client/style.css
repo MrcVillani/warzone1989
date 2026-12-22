@@ -54,7 +54,7 @@
   --boss: #e0453a;
   --boss-hi: #ffb4a8;
   /* Moto di Villo: rosso della furia, azzurro, scritta grande */
-  --moto: #ff3a2e; --moto-hi: #ffd0c8; --moto-blue: #5ac8ff; --moto-glow: rgba(255, 58, 46, 0.45); --moto-text: #fff4ec; --moto-edge: #2a0606; --moto-punch: #ffe14a;
+  --vecchia: #ff3a2e; --vecchia-hi: #ffd0c8; --vecchia-blue: #5ac8ff; --vecchia-glow: rgba(255, 58, 46, 0.45); --vecchia-text: #fff4ec; --vecchia-edge: #2a0606; --vecchia-punch: #ffe14a; --vecchia-laser: #eaf7ff;
   --boss-dim: #7a2a22;
   --boss-wash: rgba(224, 69, 58, 0.14);
   --boss-lag: #f2d6a0;
@@ -290,7 +290,7 @@ button { font: inherit; color: inherit; }
 #touchbar .btn.nuke.on { background: var(--nuke); border-color: var(--nuke); color: var(--on-amber); }
 #touchbar .btn.hero.down { color: var(--dim); border-style: dashed; }
 #touchbar .btn.hero.down span { font-family: var(--f-mono); font-variant-numeric: tabular-nums; color: var(--warn); }
-#touchbar .btn.hero.moto { border-color: var(--moto); color: var(--moto-hi); box-shadow: 0 0 0 1px var(--moto-glow) inset; }
+#touchbar .btn.hero.vecchia { border-color: var(--vecchia); color: var(--vecchia-hi); box-shadow: 0 0 0 1px var(--vecchia-glow) inset; }
 #touchbar .btn.hero.long span { font-family: var(--f-body); font-size: 10.5px; line-height: 1.1; white-space: pre-line; text-align: center; }
 /* Moto di Villo: scritta grande dell'arrivo e del cazzotto, al centro della mappa */
 .mbanner { position: absolute; left: 0; right: 0; top: 26%; z-index: 3; display: flex; justify-content: center; pointer-events: none; padding: 0 8px; }
@@ -300,17 +300,18 @@ html.sbx .mbanner { z-index: 0; }
 /* larga al massimo l'82% della mappa: con l'ingrandimento dell'animazione (al più ×1,18) resta dentro lo schermo; su
    schermi stretti va a capo */
 .mbanner span { max-width: 82%; font-family: var(--f-display); font-weight: 800; font-size: clamp(24px, 7.4vw, 64px); line-height: 1.02; letter-spacing: 0.03em; text-align: center;
-  color: var(--moto-text); -webkit-text-stroke: 1.5px var(--moto-edge); paint-order: stroke fill;
-  text-shadow: 3px 3px 0 var(--moto-edge), -2px 0 14px var(--moto), 2px 0 14px var(--moto-blue), 0 0 32px var(--moto-glow); opacity: 0; }
-.mbanner.punch span { font-size: clamp(30px, 11vw, 92px); color: var(--moto-punch); }
+  color: var(--vecchia-text); -webkit-text-stroke: 1.5px var(--vecchia-edge); paint-order: stroke fill;
+  text-shadow: 3px 3px 0 var(--vecchia-edge), -2px 0 14px var(--vecchia), 2px 0 14px var(--vecchia-blue), 0 0 32px var(--vecchia-glow); opacity: 0; }
+.mbanner.punch span { font-size: clamp(30px, 11vw, 92px); color: var(--vecchia-punch); }
+.mbanner.laser span { font-size: clamp(30px, 10vw, 84px); color: var(--vecchia-laser); letter-spacing: 0.06em; }
 .mbanner.in span { animation: mbSlam 1.6s cubic-bezier(.2,1.4,.4,1) forwards; }
-.mbanner.punch.in span { animation: mbPunch 1.1s cubic-bezier(.2,1.6,.4,1) forwards; }
+.mbanner.punch.in span, .mbanner.laser.in span { animation: mbPunch 1.1s cubic-bezier(.2,1.6,.4,1) forwards; }
 .mbanner.rm.in span { animation: mbFade 1.4s linear forwards; }
 /* schermi bassi (telefono in orizzontale): più in basso e più piccola, sotto l'obiettivo e la barra del boss */
 @media (max-height: 520px) {
   .mbanner { top: 44%; }
   .mbanner span { font-size: clamp(22px, 9vh, 44px); }
-  .mbanner.punch span { font-size: clamp(26px, 11vh, 52px); }
+  .mbanner.punch span, .mbanner.laser span { font-size: clamp(26px, 11vh, 52px); }
 }
 @keyframes mbSlam { 0% { opacity: 0; transform: scale(1.18) rotate(-4deg); } 12% { opacity: 1; transform: scale(0.94) rotate(-2deg); } 20% { transform: scale(1.03) rotate(-2deg) translateX(-3px); } 26% { transform: scale(1) rotate(-2deg) translateX(3px); } 32% { transform: rotate(-2deg) translateX(0); } 80% { opacity: 1; transform: rotate(-2deg); } 100% { opacity: 0; transform: scale(1.06) rotate(-2deg); } }
 @keyframes mbPunch { 0% { opacity: 0; transform: scale(0.4) rotate(6deg); } 15% { opacity: 1; transform: scale(1.15) rotate(-3deg); } 30% { transform: scale(1) rotate(-3deg); } 75% { opacity: 1; } 100% { opacity: 0; transform: scale(1.12) rotate(-3deg); } }

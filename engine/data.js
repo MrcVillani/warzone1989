@@ -183,33 +183,36 @@ Object.defineProperty(CHASSIS, 'VILLO', {
   value: { hero: true, name: HERO.name, label: HERO.label, tier: 1, hp: HERO.levels[0].hp, armor: HERO.levels[0].armor, cost: 0, wt: 1, size: HERO.size, rad: HERO.rad, req: null },
 });
 Object.defineProperty(WEAPONS, 'VILLO', { enumerable: false, value: HERO_W });
-/* Moto di Villo (solo operazioni speciali, e nel poligono con l'interruttore): quando la Macchina viene distrutta in
-   un'operazione, al passo dopo Villo «si incazza» e compare in moto accanto al comando (o al centro della base se il
-   comando non c'è). È un mezzo eroe come la Macchina (hero: 'villo') con in più moto: true e progetto HERO.moto.design;
-   grado ed esperienza sono quelli di Villo. power: punti struttura e danno valgono power volte quelli della Macchina
-   dello stesso livello (cioè heroLevel() × power; corazza uguale); contro i suoi colpi i boss non riducono il danno
-   per HERO_POWER e i colpi dei boss su di lei non valgono HERO_POWER volte. speed: pixel al secondo.
-   MOTO_W «Sgasata» (aa 1): come i Bassi a palla esplode subito sul bersaglio con danno ad area, senza colpo grosso;
-   non serve contro i boss (non li prende di mira e non fa loro danno): i boss li finisce il cazzotto.
-   Cazzotto: quando la moto arriva a reach caselle dal bordo di un boss vivo (jump caselle se il boss vola o sta
-   sull'acqua; il boss immerso si aspetta che riemerga), Villo scende e per punch secondi resta ferma e invulnerabile;
-   alla fine il boss è distrutto del tutto (parti e scafo). Nelle operazioni, senza ordini del giocatore, la moto va
-   da sola a cercare il boss. Se la moto viene distrutta torna la Macchina dopo HERO.respawn; alla distruzione
-   successiva della Macchina torna la moto. */
-export const MOTO_W = {
-  key: 'MOTO', hero: true, moto: true, name: 'Sgasata', short: 'Sgasata', tier: 1, family: 'hero', dmg: 28, rof: 0.5, range: 7,
-  splash: 1.8, aa: 1, proj: 'bass', bigEvery: 0, cost: 0, req: null,
+/* La Vecchia di Villo (solo operazioni speciali, e nel poligono con l'interruttore): la vecchia utilitaria di Villo.
+   Quando la Macchina viene distrutta in un'operazione, al passo dopo la Vecchia arriva a salvarlo accanto al comando
+   (o al centro della base se il comando non c'è). È un mezzo eroe come la Macchina (hero: 'villo') con in più
+   vecchia: true e progetto HERO.vecchia.design; grado ed esperienza sono quelli di Villo. power: punti struttura e
+   danno valgono power volte quelli della Macchina dello stesso livello (cioè heroLevel() × power; corazza uguale); i
+   colpi dei boss su di lei non valgono HERO_POWER volte. speed: pixel al secondo.
+   VECCHIA_W «Clacson a palla» (aa 1): come i Bassi a palla esplode subito sul bersaglio con danno ad area, senza colpo
+   grosso; non serve contro i boss (non li prende di mira e non fa loro danno): i boss li finisce il colpo finale.
+   Colpo finale: quando la Vecchia arriva a reach caselle dal bordo di un boss vivo (jump caselle se il boss vola o sta
+   sull'acqua; oggi valgono uguali; il boss immerso si aspetta che riemerga) si ferma e resta invulnerabile, e il boss è
+   stordito (né lui né le sue parti sparano, non sgancia bombe né fa decollare bombardieri): prima il megalaser per laser
+   secondi (solo spettacolo, non toglie punti), poi Villo scende e tira il cazzotto per punch secondi; alla fine il
+   boss è distrutto del tutto (parti e scafo). Nelle operazioni, senza ordini del giocatore, la Vecchia va da sola a
+   cercare il boss. Se la Vecchia viene distrutta torna la Macchina dopo HERO.respawn; alla distruzione successiva della
+   Macchina torna la Vecchia. arrive e gone: avvisi di arrivo e di distruzione. */
+export const VECCHIA_W = {
+  key: 'VECCHIA', hero: true, vecchia: true, name: 'Clacson a palla', short: 'Clacson', tier: 1, family: 'hero', dmg: 28, rof: 0.5,
+  range: 7, splash: 1.8, aa: 1, proj: 'bass', bigEvery: 0, cost: 0, req: null,
 };
-HERO.moto = {
-  name: 'Moto di Villo', label: 'Moto', design: { c: 'MOTO', p: 'W', w: 'MOTO' }, power: 1000, speed: 165,
-  size: [16, 7], rad: 8, weapon: MOTO_W, punch: 2.8, reach: 1, jump: 4,
-  rage: 'Villo si è incazzato! Arriva in moto alla base.',
+HERO.vecchia = {
+  name: 'La Vecchia di Villo', label: 'Vecchia', design: { c: 'VECCHIA', p: 'W', w: 'VECCHIA' }, power: 500, speed: 130,
+  size: [17, 10], rad: 9, weapon: VECCHIA_W, laser: 1.8, punch: 2.8, reach: 4, jump: 4,
+  arrive: 'Villo è nei guai: arriva la Vecchia!',
+  gone: `La Vecchia è andata: la macchina torna tra ${HERO.respawn} secondi.`,
 };
-Object.defineProperty(CHASSIS, 'MOTO', {
+Object.defineProperty(CHASSIS, 'VECCHIA', {
   enumerable: false,
-  value: { hero: true, moto: true, name: HERO.moto.name, label: HERO.moto.label, tier: 1, hp: HERO.levels[0].hp, armor: HERO.levels[0].armor, cost: 0, wt: 1, size: HERO.moto.size, rad: HERO.moto.rad, req: null },
+  value: { hero: true, vecchia: true, name: HERO.vecchia.name, label: HERO.vecchia.label, tier: 1, hp: HERO.levels[0].hp, armor: HERO.levels[0].armor, cost: 0, wt: 1, size: HERO.vecchia.size, rad: HERO.vecchia.rad, req: null },
 });
-Object.defineProperty(WEAPONS, 'MOTO', { enumerable: false, value: MOTO_W });
+Object.defineProperty(WEAPONS, 'VECCHIA', { enumerable: false, value: VECCHIA_W });
 // Il progetto è quello della Macchina di Villo (o usa una sua parte): non si produce e non si salva tra i progetti.
 export const isHeroDesign = d => !!d && !!((CHASSIS[d.c] && CHASSIS[d.c].hero) || (WEAPONS[d.w] && WEAPONS[d.w].hero));
 

@@ -24,7 +24,7 @@ import { initScreens, showStart, showEnd, showCampaign, showBrief, refreshObject
 import { initSandbox, sandboxTick } from './poligono.js';
 import { initBoss, bossEvent, bossFx, updBoss, resetBoss, bossTimeScale, bossCinema, bossHoldEnd, bossMusic, bossState, setBossNotify, setBossSpawn } from './boss.js';
 import { opsState } from './operations.js';
-import { motoFx, motoEvent, updMoto, motoState, motoFxScale } from './moto.js';
+import { vecchiaFx, vecchiaEvent, updVecchia, vecchiaState, vecchiaFxScale } from './vecchia.js';
 import { showOps, showOpBrief } from './screens.js';
 
 const cv = document.getElementById('view'), mini = document.getElementById('mini');
@@ -58,7 +58,7 @@ onEvent((type, d) => {
   if (type === 'world') { guard('mondo: effetti', resetFx); guard('mondo: boss', resetBoss); guard('mondo: avvisi', () => { resetAlerts(); resetLatina(); resetVeterans(); qualityNewMap(); }); guard('mondo: terreno', () => renderTerrain(S.seed)); guard('mondo: atomica', syncNukes); }
   else if (type === 'fog') updateFogImage();
   // i colpi della Macchina di Villo (hero: true) hanno i loro effetti (hero.js) al posto di quelli di serie
-  else if (type === 'fx') { let own = false; guard('boss: colpi', () => { own = bossFx(d); }); if (!own && !motoFx(d) && !heroFx(d)) spawnFx(d); fxSound(d); musicFx(d); alertFx(d); latinaFx(d); }
+  else if (type === 'fx') { let own = false; guard('boss: colpi', () => { own = bossFx(d); }); if (!own && !vecchiaFx(d) && !heroFx(d)) spawnFx(d); fxSound(d); musicFx(d); alertFx(d); latinaFx(d); }
   else if (type === 'toast') {
     // avvisi con una posizione (contatto, edificio pronto o perso, reparti in arrivo): toccandoli si va lì
     alertToast(toast(d.text, d.kind), d);
@@ -78,8 +78,8 @@ onEvent((type, d) => {
   // promozione: lampo e suono; per gli assi del giocatore un avviso con il soprannome, che porta sul mezzo
   else if (type === 'rank') rankUp(d, (text, x, y) => { const el = toast(text); if (el) toastGo(el, x, y); });
   // Macchina di Villo distrutta o di ritorno: gli avvisi li manda il motore; qui il segnale sulla minimappa
-  // Moto di Villo (moto.js): arrivo, cazzotto, moto distrutta
-  else if (type === 'hero') { if (d.x != null) fxs.pings.push({ x: d.x, y: d.y, t: S.time }); if (d.state === 'back') uiSfx('unitReady'); guard('moto', () => motoEvent(d)); }
+  // Vecchia di Villo (vecchia.js): arrivo, megalaser, cazzotto, Vecchia distrutta
+  else if (type === 'hero') { if (d.x != null) fxs.pings.push({ x: d.x, y: d.y, t: S.time }); if (d.state === 'back') uiSfx('unitReady'); guard('vecchia', () => vecchiaEvent(d)); }
   // superboss (boss.js): presentazione, fasi, parti, scudo, morte
   else if (type === 'boss') guard('boss', () => bossEvent(d || {}));
   // la morte di un superboss finisce prima del rapporto (esplosione a fasi e rallentatore)
@@ -134,9 +134,9 @@ function frame(now) {
   // rallentatore della morte di un superboss: gioco ed effetti insieme (boss.js); presentazione: gioco fermo
   const dt = rdt * bossTimeScale();
   guard('simulazione', () => { if (S && !ui.paused && !ui.overlay && S.phase === 'play' && !bossCinema()) for (let k = 0; k < ui.speed; k++) step(dt); });
-  // cazzotto della Moto di Villo: rallentatore dei soli effetti attorno all'impatto (la simulazione va avanti)
-  const fdt = dt * motoFxScale();
-  guard('effetti', () => { if (S && (!ui.paused || ui.overlay === 'ended')) { updParts(fdt); updHero(fdt); updNuke(fdt); updMoto(fdt, ui.paused ? 0 : rdt); } });
+  // cazzotto della Vecchia di Villo: rallentatore dei soli effetti attorno all'impatto (la simulazione va avanti)
+  const fdt = dt * vecchiaFxScale();
+  guard('effetti', () => { if (S && (!ui.paused || ui.overlay === 'ended')) { updParts(fdt); updHero(fdt); updNuke(fdt); updVecchia(fdt, ui.paused ? 0 : rdt); } });
   guard('boss', () => { if (S && (!ui.paused || ui.overlay === 'ended' || bossCinema())) updBoss(fdt, rdt); });
   if (ui.sel.length && ui.sel.some(id => !ent(id))) ui.sel = ui.sel.filter(id => ent(id));
   if (resizeDue) { resizeDue = false; guard('misure', resize); }
@@ -211,7 +211,7 @@ function heroFire(o = {}) {
   for (const e of [{ k: 'flash', x: from[0], y: from[1], s: o.big ? 9 : 6, w: 'VILLO', owner: P, tx: x, ty: y, ...extra }, { k: 'boom', x, y, size: o.big ? 2.4 : 1.5, owner: P, kind: 'shot', ...extra }]) { heroFx(e); fxSound(e); musicFx(e); }
   return { x, y, big: !!o.big };
 }
-window.__wz = { engine, ui, cam, fxs, get S() { return S; }, step: dt => step(dt), P, audio: audioState, music: musicState, fxq: qualityState, setFx: setPref, gfx: renderState, latina: latinaState, vets: veteransState, hero: () => ({ ...heroState(), moto: motoState().present }), heroFire, moto: motoState,
+window.__wz = { engine, ui, cam, fxs, get S() { return S; }, step: dt => step(dt), P, audio: audioState, music: musicState, fxq: qualityState, setFx: setPref, gfx: renderState, latina: latinaState, vets: veteransState, hero: () => ({ ...heroState(), vecchia: vecchiaState().present }), heroFire, vecchia: vecchiaState,
   // Piano 11: nuke(x, y, { state, owner }) fa partire solo l'effetto di una bomba atomica (sgancio con conto alla
   // rovescia, o subito 'boom'), senza il motore; nukeFx() lo stato degli effetti; air() gli aerei disegnati.
   nuke: (x, y, o) => nukeTest(x, y, o), nukeFx: nukeState, air: airStats,

@@ -22,7 +22,7 @@ import { rankSvg } from './livery.js';
 import { uiSfx } from './audio.js';
 import { buzz } from './input.js';
 import { drawHeroIcon } from './hero.js';
-import { drawMotoIcon } from './moto.js';
+import { drawVecchiaIcon } from './vecchia.js';
 import { bossList, drawBossIcon } from './boss.js';
 
 const $ = id => document.getElementById(id);
@@ -75,7 +75,7 @@ const baseGod = () => !!sb().baseGod;
 // Nebbia di guerra accesa: il motore la tiene nel poligono (fog), altrimenti vale accesa.
 const fogOn = () => (sb().fog == null ? true : !!sb().fog);
 const heroLvl = () => { const v = sb().hero; return v >= 1 && v <= 8 ? v : 0; };
-const motoOn = () => sb().moto === true;
+const vecchiaOn = () => sb().vecchia === true;
 let lastLvl = 8, fogHint = -1e9;
 
 /* ---------- pannello «Nemici» ---------- */
@@ -121,14 +121,14 @@ export function htmlPoly() {
   return `<div class="poly">
     <div class="prow"><span class="lbl">Base invincibile</span>${yes('polygod', baseGod())}</div>
     <div class="prow"><span class="lbl">Macchina di Villo</span>${yes('polyhero', !!lvl)}</div>
-    <div class="prow lv ${lvl ? '' : 'off'}"><span class="lbl">In moto</span><div class="chips seg2">${chip('polymoto', 1, 'Sì', motoOn())}${chip('polymoto', 0, 'No', !motoOn())}</div></div>
+    <div class="prow lv ${lvl ? '' : 'off'}"><span class="lbl">La Vecchia</span><div class="chips seg2">${chip('polyvecchia', 1, 'Sì', vecchiaOn())}${chip('polyvecchia', 0, 'No', !vecchiaOn())}</div></div>
     <div class="prow lv ${lvl ? '' : 'off'}"><span class="lbl">Livello</span><div class="chips seg8" role="group" aria-label="Livello della Macchina di Villo">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => chip('polylvl', n, String(n), lvl === n)).join('')}</div></div>
     <div class="prow"><span class="lbl">Meteo</span><div class="chips seg3">${WX.map(([k, l]) => chip('polywx', k, l, (S.weather || 'clear') === k)).join('')}</div></div>
     <div class="prow"><span class="lbl">Ora</span><div class="chips seg2">${chip('polynight', 0, 'Giorno', !S.night)}${chip('polynight', 1, 'Notte', !!S.night)}</div></div>
     <div class="prow"><span class="lbl">Nebbia di guerra</span>${yes('polyfog', fogOn())}</div>
   </div>`;
 }
-export const polyKey = () => [baseGod(), heroLvl(), motoOn(), S.weather, !!S.night, fogOn()].join('|');
+export const polyKey = () => [baseGod(), heroLvl(), vecchiaOn(), S.weather, !!S.night, fogOn()].join('|');
 
 // Azioni dei pannelli del poligono (data-act). true se l'azione era del poligono.
 export function sandboxAct(a, b) {
@@ -152,8 +152,8 @@ export function sandboxAct(a, b) {
   else if (a === 'polygod') set({ baseGod: v === '1' });
   else if (a === 'polyhero') set({ hero: v === '1' ? lastLvl : false });
   else if (a === 'polylvl') { lastLvl = +v; set({ hero: lastLvl }); }
-  // «In moto»: serve Villo in campo (se è spento si accende al livello scelto)
-  else if (a === 'polymoto') { if (v === '1' && !heroLvl()) set({ hero: lastLvl }); set({ moto: v === '1' }); }
+  // «La Vecchia»: serve Villo in campo (se è spento si accende al livello scelto)
+  else if (a === 'polyvecchia') { if (v === '1' && !heroLvl()) set({ hero: lastLvl }); set({ vecchia: v === '1' }); }
   else if (a === 'polywx') set({ weather: v });
   else if (a === 'polynight') set({ night: v === '1' });
   else if (a === 'polyfog') set({ fog: v === '1' });
@@ -264,7 +264,7 @@ export function statRows() {
 }
 // Che cosa è una chiave di progetto: un progetto (telaio, propulsione, arma: «M,HT,CN», «M-HT-CN», «MHTCN»…), un
 // edificio, i genieri.
-const C_KEYS = [...new Set([...Object.keys(CHASSIS), 'VILLO', 'MOTO', 'BMB'])], P_KEYS = Object.keys(PROPS), W_KEYS = [...new Set([...Object.keys(WEAPONS), 'VILLO', 'MOTO', 'NUKE'])];
+const C_KEYS = [...new Set([...Object.keys(CHASSIS), 'VILLO', 'VECCHIA', 'BMB'])], P_KEYS = Object.keys(PROPS), W_KEYS = [...new Set([...Object.keys(WEAPONS), 'VILLO', 'VECCHIA', 'NUKE'])];
 const keyCache = new Map();
 export function parseKey(key) {
   if (keyCache.has(key)) return keyCache.get(key);
@@ -274,7 +274,7 @@ export function parseKey(key) {
   else if (STRUCTS[k]) r = { struct: k };
   else if (/^(builder|geniere|b)$/i.test(k)) r = { builder: true };
   else if (/^(villo|hero)$/i.test(k)) r = { d: { c: 'VILLO', p: 'W', w: 'VILLO' } };
-  else if (/^moto$/i.test(k)) r = { d: { c: 'MOTO', p: 'W', w: 'MOTO' } };
+  else if (/^vecchia$/i.test(k)) r = { d: { c: 'VECCHIA', p: 'W', w: 'VECCHIA' } };
   else {
     const parts = k.split(/[^A-Za-z0-9]+/).filter(Boolean);
     if (parts.length >= 3) { const [c, p, w] = parts.slice(-3); if (C_KEYS.includes(c) && P_KEYS.includes(p) && W_KEYS.includes(w)) r = { d: { c, p, w } }; }
@@ -329,17 +329,17 @@ function measTick(force) {
 export function paintVeh(c) {
   const [cc, p, w] = c.dataset.veh.split(','), d = { c: cc, p, w };
   if (!CHASSIS[cc] || !PROPS[p] || !WEAPONS[w]) return;
-  if (CHASSIS[cc].hero) { heroIcon(c, !!CHASSIS[cc].moto); return; }
+  if (CHASSIS[cc].hero) { heroIcon(c, !!CHASSIS[cc].vecchia); return; }
   try { drawVehIcon(c, d, -0.35, null, PAL[+c.dataset.side === E ? E : P]); } catch (err) { /* icona non disegnabile: resta vuota */ }
 }
 
 // La Macchina di Villo nelle misure: la sua berlina (hero.js), inquadrata nella casella.
-// (la Moto di Villo: la sua moto con Villo in sella, moto.js)
-function heroIcon(c, moto) {
+// (la Vecchia di Villo: la Vecchia con Villo alla guida, vecchia.js)
+function heroIcon(c, vec) {
   const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
-  const sc = Math.min(c.width / (moto ? 25 : 30), c.height / (moto ? 14 : 18));
+  const sc = Math.min(c.width / (vec ? 27 : 30), c.height / (vec ? 16 : 18));
   g.translate(c.width / 2, c.height / 2); g.scale(sc, sc);
-  try { if (moto) drawMotoIcon(g, P, -0.35); else drawHeroIcon(g, P, -0.35); } catch (err) { /* icona non disegnabile: resta vuota */ }
+  try { if (vec) drawVecchiaIcon(g, P, -0.35); else drawHeroIcon(g, P, -0.35); } catch (err) { /* icona non disegnabile: resta vuota */ }
 }
 
 /* ---------- pannellini sopra la mappa ---------- */

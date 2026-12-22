@@ -7,6 +7,6 @@ export const HERO_L = 27, HERO_WD = 12.4;
 export const isHero = u => !!(u && u.hero);
 export function unitDims(u) {
   if (!u || u.builder || !u.d) return { L: 20, W: 10 };
-  if (u.hero) return u.moto ? { L: 22, W: 9 } : { L: HERO_L, W: HERO_WD };
+  if (u.hero) return u.vecchia ? { L: 21, W: 11 } : { L: HERO_L, W: HERO_WD };
   const C = CHASSIS[u.d.c]; return C ? { L: C.size[0], W: C.size[1] } : { L: 19, W: 13 };
 }

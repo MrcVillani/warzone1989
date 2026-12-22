@@ -185,29 +185,29 @@ export function noteKill(e) {
    al comando del giocatore, se ce n'è ancora uno, con il grado e l'esperienza di prima. Non conta per la sconfitta
    (alive) né per gli obiettivi. */
 // Chiamata da kill (combat.js) quando l'entità distrutta è la Macchina di Villo.
-// In operazione (S.operation) la Macchina distrutta lascia il posto alla Moto di Villo, che compare al passo dopo
-// (S.hero.next = 'moto'); la moto distrutta lascia il posto alla Macchina dopo HERO.respawn, come sempre.
+// In operazione (S.operation) la Macchina distrutta lascia il posto alla Vecchia di Villo, che compare al passo dopo
+// (S.hero.next = 'vecchia'); la Vecchia distrutta lascia il posto alla Macchina dopo HERO.respawn, come sempre.
 export function heroDown(e) {
   const h = S.hero;
   if (!h || h.id !== e.id) return;
   h.id = 0; h.down = true; h.backAt = S.time + HERO.respawn; h.xp = e.xp || 0; h.rank = e.rank || 0;
-  emit('hero', e.moto ? { state: 'down', x: e.x, y: e.y, moto: true } : { state: 'down', x: e.x, y: e.y });
-  if (S.operation && !e.moto) { h.next = 'moto'; h.backAt = S.time; return; }
-  if (e.moto && S.sandbox) S.sandbox.moto = false;
-  emit('toast', { text: e.moto ? `La moto di Villo è a pezzi: la macchina torna tra ${HERO.respawn} secondi.` : `La macchina di Villo è dal carrozziere: torna tra ${HERO.respawn} secondi.`, kind: 'warn' });
+  emit('hero', e.vecchia ? { state: 'down', x: e.x, y: e.y, vecchia: true } : { state: 'down', x: e.x, y: e.y });
+  if (S.operation && !e.vecchia) { h.next = 'vecchia'; h.backAt = S.time; return; }
+  if (e.vecchia && S.sandbox) S.sandbox.vecchia = false;
+  emit('toast', { text: e.vecchia ? HERO.vecchia.gone : `La macchina di Villo è dal carrozziere: torna tra ${HERO.respawn} secondi.`, kind: 'warn' });
 }
 // Da step: quando è l'ora rimette in campo la Macchina di Villo accanto al comando (se manca il comando aspetta).
-// La Moto di Villo invece compare subito: accanto al comando o, senza comando, al centro della base.
+// La Vecchia di Villo invece compare subito: accanto al comando o, senza comando, al centro della base.
 export function heroTick() {
   const h = S.hero;
   if (!h || !h.down || S.time < h.backAt) return;
   const hq = S.ents.find(e => !e.dead && e.owner === P && e.type === 'hq' && e.built >= 1);
-  if (h.next === 'moto') {
+  if (h.next === 'vecchia') {
     let at = hq && heroSpot(hq);
     if (!at) { const b = homeOf(P), f = nearestFree(b.x, b.y, false, 12); at = f && [(f[0] + 0.5) * TILE, (f[1] + 0.5) * TILE]; }
     if (!at) return;
     delete h.next;
-    motoArrives(makeHero(at[0], at[1], true));
+    vecchiaArrives(makeHero(at[0], at[1], true));
     return;
   }
   const at = hq && heroSpot(hq);
@@ -216,10 +216,10 @@ export function heroTick() {
   emit('hero', { state: 'back', x: u.x, y: u.y });
   emit('toast', { text: 'La macchina di Villo è tornata.', kind: '' });
 }
-// Arrivo della Moto di Villo (anche dal poligono): evento hero 'moto' e avviso.
-export function motoArrives(u) {
-  emit('hero', { state: 'moto', x: u.x, y: u.y, eid: u.id });
-  emit('toast', { text: HERO.moto.rage, kind: 'warn' });
+// Arrivo della Vecchia di Villo (anche dal poligono): evento hero 'vecchia' e avviso.
+export function vecchiaArrives(u) {
+  emit('hero', { state: 'vecchia', x: u.x, y: u.y, eid: u.id });
+  emit('toast', { text: HERO.vecchia.arrive, kind: 'warn' });
   emit('ping', { x: u.x, y: u.y });
 }
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };

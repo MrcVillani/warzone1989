@@ -41,7 +41,7 @@ Codice JavaScript puro (moduli ES), senza DOM: gira nel browser e in Node. Si im
 | `nuke.js` | bomba atomica: volo del bombardiere strategico, sgancio, caduta, esplosione, zona radioattiva, uscita dopo lo sgancio (`nukeTick`) |
 | `sandbox.js` | poligono di prova: base già montata, tutto sbloccato, costi e tempi zero, nemici a comando (`sandboxSpawn`), comportamenti «Fermi», «Difendono», «Attaccano» (`sandboxAi`, nemici ancorati aggirati con `sbAvoid`), interruttori (`sandboxSet`), `sandboxClear`, misure per progetto (`S.sandbox.stats`, `dps10`, `sandboxResetStats`) |
 | `operation.js` | operazioni speciali: preparazione della partita da `OPERATIONS` (`setupOperation`), stato delle operazioni del giocatore (`normalizeOps`, `finishOperation`: 5 voci `{ done, best }`) |
-| `boss.js` | superboss: comparsa (`spawnBoss`), comportamento e fasi (`bossTick`), danno alle parti e allo scafo (`bossDamage`, regole `BOSS_RULES`), scudo, `bossLife`, sconfitta (`bossDown`); Moto di Villo e cazzotto (`motoTick`, `punchReach`, `punchGap`) |
+| `boss.js` | superboss: comparsa (`spawnBoss`), comportamento e fasi (`bossTick`), danno alle parti e allo scafo (`bossDamage`, regole `BOSS_RULES`), scudo, `bossLife`, sconfitta (`bossDown`); La Vecchia di Villo e colpo finale (megalaser e cazzotto, `punchReach`, `punchGap`) |
 | `ai.js` | IA (per entrambi i lati, `aiTick(owner)`; il giocatore solo in autoplay per le simulazioni). Per il Direttorio Ferreo: pompe, edifici, ricerca, produzione, difesa, ondate; sceglie solo posti raggiungibili e smonta i cantieri bloccati da più di `AI_STALL` secondi |
 
 ### Livelli tecnologici e ricerche
@@ -86,7 +86,7 @@ partita ricaricata prosegue identica.
 | `nuke` | `{state, owner, x, y, t}` con `state` tra `launch` (anche `id`), `drop` (anche `impact`), `boom` (anche `r`), `fallout_end` | bomba atomica: allarmi, conto alla rovescia, effetto |
 
 | `boss` | `{id, eid, state, phase, x, y}` con `state` tra `intro`, `phase`, `part`, `shield`, `down` (con `by: 'punch'` se l'ha finito il cazzotto) | barra del boss, intro, sequenze di morte |
-| `hero` | `{state, x, y}`: `down` (anche `moto: true` se era la moto), `back`, `moto` (la moto arriva), `punch` (anche `boss` e `t`) | pulsante «Villo», arrivo della moto, cazzotto |
+| `hero` | `{state, x, y}`: `down` (anche `vecchia: true` se era la Vecchia), `back`, `vecchia` (la Vecchia arriva), `laser` e `punch` (anche `boss`, `eid` e `t`) | pulsante «Villo», arrivo della Vecchia, megalaser e cazzotto |
 
 Dalla fase aerei: `fx hit` porta `flak` per i colpi di contraerea e `fx boom` porta `air` per i mezzi in volo.
 
@@ -129,7 +129,7 @@ Dalla fase aerei: `fx hit` porta `flak` per i colpi di contraerea e `fx boom` po
 | `boss-art.js` | disegno dei cinque superboss (Colosso, Treno, Leviatano, Fortezza, Avvoltoio) con parti, danni e scudo |
 | `boss.js` | barra del boss, intro con zoom, sequenze di morte con rallentatore, finale del cazzotto diverso per ogni boss (`bossPunch`), visuale che segue il pezzo che vola |
 | `operations.js` | elenco delle operazioni speciali, briefing, rapporto e record (`wz.operazioni` sul dispositivo) |
-| `moto.js` | Moto di Villo: disegno originale con livree per grado, arrivo con scritta «VILLO SI È INCAZZATO», colpi «Sgasata», cazzotto a fasi (frenata, scende, scatto, carica, impatto, torna, risale) con lampo, zoom e rallentatore dei soli effetti; senza lampo, scossa e zoom con «riduci movimento» |
+| `vecchia.js` | La Vecchia di Villo: utilitaria anni '80 disegnata da zero, senza nome né logo, con livree per grado, arrivo con scritta «ARRIVA LA VECCHIA DI VILLO» e clacson, colpi «Clacson a palla», colpo finale con megalaser dal tetto e poi il cazzotto a fasi, con lampo, zoom e rallentatore dei soli effetti; senza lampo, scossa e zoom con «riduci movimento» |
 | `nuke.js` | esplosione atomica a fasi (lampo, palla di fuoco, onda d'urto che piega e brucia gli alberi, fungo, cenere, cratere, zona radioattiva), luce, suono, scossa e musica abbassata; rispetta qualità e «riduci movimento» |
 | `sgancia.js` | ordine «Sgancia» (pulsante, scheda del bombardiere, tasto B): mira con clic o con mirino e ✓/✕ su telefono, cerchi di 7 e 4 caselle, avviso «Colpirai anche i tuoi» |
 | `poligono.js` | poligono di prova: scheda «Nemici» (progetti pronti o parti a scelta, quantità, grado, edifici), piazzamento con clic ripetuti o mirino ✓/✕, interruttori «Poligono», riquadro «Misure» aggiornato 3 volte al secondo, avvisi spostati accanto o sotto i riquadri aperti, avvio `startSandbox` |
@@ -213,12 +213,14 @@ nemico dell'operazione; aerei e bomba nemici solo nelle ultime due. Obiettivo `t
   gittata ≥ 7, aerei e mezzi a cuscino d'aria.
 - **Villo nelle operazioni**: sempre presente, livello `OPERATION_HERO_LEVEL` (6); contro i boss la Macchina fa danno
   ÷100 e ne subisce ×100.
-- **Moto di Villo** (solo operazioni, e nel poligono con `sandboxSet({ moto })`): quando la Macchina viene distrutta,
-  al passo dopo compare la moto accanto al comando (`hero: 'villo'`, `moto: true`, `HERO.moto`): punti e danno ×1000
-  rispetto alla Macchina dello stesso livello, velocità 165. La «Sgasata» non colpisce i boss; senza ordini la moto
-  va da sola verso il boss. A portata (`HERO.moto.reach`, o `jump` se il boss vola o sta in acqua) parte il cazzotto
-  (`u.punch`): 2,8 s ferma e invulnerabile, poi il boss è distrutto del tutto. Distrutta la moto, torna la Macchina
-  dopo `HERO.respawn`; alla distruzione successiva torna la moto.
+- **La Vecchia di Villo** (solo operazioni, e nel poligono con `sandboxSet({ vecchia })`): quando la Macchina viene
+  distrutta, al passo dopo arriva la vecchia utilitaria di Villo accanto al comando (`hero: 'villo'`, `vecchia: true`,
+  `HERO.vecchia`): punti e danno ×500 rispetto alla Macchina dello stesso livello, velocità 130. Il «Clacson a palla»
+  non colpisce i boss; senza ordini la Vecchia va da sola verso il boss. A portata (`HERO.vecchia.reach`, o `jump` se
+  il boss vola o sta in acqua) parte il colpo finale (`u.punch` con `stage`): megalaser per `laser` secondi (solo
+  spettacolo), poi il cazzotto per `punch` secondi; per tutta la durata è ferma e invulnerabile e il boss è
+  «stordito» (non spara, niente bombardieri né bombe a tappeto), poi il boss è distrutto del tutto. Distrutta la Vecchia, torna la Macchina dopo `HERO.respawn`; alla distruzione successiva torna
+  la Vecchia.
 
 ## Campagna
 
@@ -261,7 +263,7 @@ negli asset (file generato, ignorato da git), lancia `./gradlew assembleDebug` e
 
 - `npm test`: test del motore in Node (`engine/test/`).
 - `npm run e2e`: build, poi prova nel browser su computer, telefono verticale e telefono orizzontale
-  (`tests/e2e/smoke.mjs`, che comprende anche `aerei.mjs`, `poligono.mjs`, `operazioni.mjs` e, per ultima, `prova.mjs`, che prova la versione di
+  (`tests/e2e/smoke.mjs`, che comprende anche `aerei.mjs`, `poligono.mjs`, `operazioni.mjs`, `vecchia.mjs` e, per ultima, `prova.mjs`, che prova la versione di
   prova e poi ricostruisce `dist/`), con screenshot in `tests/e2e/out/`. `E2E_PROFILE=<nome>` prova un solo profilo.
 - `node tests/android/verify-apk.mjs`: dopo `npm run android`, controlla pacchetto, versioni SDK, permessi,
   orientamento, firma e che l'asset dell'APK sia identico a `dist/index.html`.

@@ -176,9 +176,14 @@ export function bossTick(b, dt) {
   else if (b.boss === 'leviatano') moveHover(b, B, dt, still);
   else if (b.boss === 'avvoltoio') moveAir(b, B, dt, still);
   layout(b, B);
+  // Stordito dal colpo finale della Vecchia di Villo (megalaser e cazzotto): né lo scafo né le parti sparano, e non
+  // sgancia né fa decollare nulla; le bombe già in caduta esplodono lo stesso.
+  if (stunned(b)) return;
   if (!b.sub) shoot(b, B, dt);
   if (B.nukeEvery && !still) fortNuke(b, B);
 }
+// Il boss è il bersaglio del colpo finale di una Vecchia di Villo in campo.
+export function stunned(b) { return S.ents.some(e => e.vecchia && !e.dead && e.punch && e.punch.id === b.id); }
 
 // Posizione delle parti rispetto al centro (già ruotata) e scudo (punti rimasti delle parti).
 function layout(b, B) {
@@ -295,7 +300,7 @@ function moveAir(b, B, dt, still) {
   if (!g) return;
   const d = Math.hypot(g.x - b.x, g.y - b.y);
   if (d > TILE) flyTo(b, g.x, g.y, dt, 6, sk);
-  if (d < 2.5 * TILE && S.time >= (b.nextBomb || 0)) {
+  if (d < 2.5 * TILE && S.time >= (b.nextBomb || 0) && !stunned(b)) {
     carpet(b, B, g);
     b.nextBomb = S.time + B.bomb.every * b.rofK;
     b.lastGoal = g.id; b.goal = null; b.retgt = 0;
@@ -491,9 +496,10 @@ export function bossDown(b) {
   emit('toast', { text: `${B.name} ${B.m ? 'è distrutto' : 'è distrutta'}!`, kind: 'warn' });
 }
 
-/* ---------- Moto di Villo: il cazzotto ----------
-   Stato sul mezzo: punch { id, t } (id del boss, secondi che mancano), null quando non sta tirando il cazzotto. */
-// Distanza in pixel dalla moto al bordo del boss (scafo o parte intera più vicina; per il boss fisso il suo rettangolo).
+/* ---------- Vecchia di Villo: il colpo finale (megalaser, poi cazzotto) ----------
+   Stato sul mezzo: punch { id, t, stage } (id del boss, secondi che mancano alla fine della fase, stage 'laser' o
+   'punch'), null fuori dal colpo finale. Per tutta la durata la Vecchia è ferma e invulnerabile. */
+// Distanza in pixel dalla Vecchia al bordo del boss (scafo o parte intera più vicina; per il boss fisso il suo rettangolo).
 export function punchGap(u, b) {
   if (b.fixed) {
     const x0 = b.tx * TILE, y0 = b.ty * TILE, x1 = x0 + b.w * TILE, y1 = y0 + b.h * TILE;
@@ -503,26 +509,32 @@ export function punchGap(u, b) {
   for (const p of b.parts) if (!p.dead) g = Math.min(g, Math.hypot(u.x - b.x - p.x, u.y - b.y - p.y) - TILE / 2);
   return Math.max(0, g);
 }
-// Portata del cazzotto in pixel: HERO.moto.reach caselle, HERO.moto.jump se il boss vola o sta sull'acqua (salto).
-export function punchReach(b) { return (b.air || b.water ? HERO.moto.jump : HERO.moto.reach) * TILE; }
-// Da updUnit (sim.js) per la Moto di Villo. true: il passo è tutto qui (sta tirando il cazzotto, ferma); altrimenti il
+// Portata del colpo finale in pixel: HERO.vecchia.reach caselle, HERO.vecchia.jump se il boss vola o sta sull'acqua (salto).
+export function punchReach(b) { return (b.air || b.water ? HERO.vecchia.jump : HERO.vecchia.reach) * TILE; }
+// Da updUnit (sim.js) per la Vecchia di Villo. true: il passo è tutto qui (colpo finale in corso, ferma); altrimenti il
 // boss da raggiungere (ordine «attacca» su un boss, oppure in operazione senza ordini) o null, e il resto del passo è
 // quello di ogni mezzo.
-export function motoTick(u, dt) {
+export function vecchiaTick(u, dt) {
   if (u.punch) {
     u.path = null; u.tgt = 0;
     u.punch.t -= dt;
     if (u.punch.t > 0) return true;
-    const b = ent(u.punch.id);
+    const b = ent(u.punch.id), alive = !!(b && !b.dead && b.boss);
+    if (u.punch.stage === 'laser' && alive) {
+      // Finito il megalaser (solo spettacolo, non toglie punti) Villo scende e tira il cazzotto.
+      u.punch = { id: b.id, t: HERO.vecchia.punch, stage: 'punch' };
+      emit('hero', { state: 'punch', boss: b.boss, eid: b.id, x: u.x, y: u.y, t: HERO.vecchia.punch });
+      return true;
+    }
     u.punch = null; u.order = { t: 'idle' }; u.gx = u.x; u.gy = u.y;
-    if (b && !b.dead && b.boss) bossPunched(b, u);
+    if (alive) bossPunched(b, u);
     return true;
   }
   const b = S.ents.find(e => e.boss && !e.dead);
   if (!b) return null;
   if (!b.sub && punchGap(u, b) <= punchReach(b)) {
-    u.punch = { id: b.id, t: HERO.moto.punch }; u.path = null; u.tgt = 0;
-    emit('hero', { state: 'punch', boss: b.boss, eid: b.id, x: u.x, y: u.y, t: HERO.moto.punch });
+    u.punch = { id: b.id, t: HERO.vecchia.laser, stage: 'laser' }; u.path = null; u.tgt = 0;
+    emit('hero', { state: 'laser', boss: b.boss, eid: b.id, x: u.x, y: u.y, t: HERO.vecchia.laser });
     return true;
   }
   const o = u.order, ot = o.t === 'attack' ? ent(o.id) : null;

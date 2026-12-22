@@ -376,30 +376,53 @@ const SFX = {
     tone(d, t + 0.4, 'sine', 34, 24, 1.2, 0.5, 7);
     return tt - t + 3;
   } },
-  // Moto di Villo: rombo dell'arrivo (motore che sale di giri con le sgasate), sgasata in partenza, colpo della
-  // «Sgasata» (ringhio distorto che scende), suo scoppio, carica del cazzotto (sibilo che sale) e impatto
-  motoRoar: { g: 0.9, gap: 1.5, pr: true, f(d, t) {
-    const sh = ac.createWaveShaper(), cu = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 128 - 1; cu[i] = Math.tanh(x * 4); } sh.curve = cu; sh.connect(d);
-    for (const [f0, w] of [[55, 0.5], [55.7, 0.4], [110, 0.2]]) {
-      const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sawtooth';
-      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * 2.6, t + 0.35); o.frequency.exponentialRampToValueAtTime(f0 * 1.5, t + 0.55);
-      o.frequency.exponentialRampToValueAtTime(f0 * 3.4, t + 1.05); o.frequency.exponentialRampToValueAtTime(f0 * 1.2, t + 1.7);
-      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(w, t + 0.05); g.gain.setValueAtTime(w, t + 1.3); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
-      o.connect(g); g.connect(sh); o.start(t); o.stop(t + 1.85);
-    }
-    noise(d, t, 'bandpass', 1900, 1300, 9, 0.03, 0.4, 0.6);
-    return noise(d, t, 'lowpass', 400, 120, 0.8, 0.05, 0.5, 1.6) + 0.1;
+  // Vecchia di Villo: clacson stonato dell'arrivo (pa-pa-paaa che cala, col motore che tossisce e lo scoppio dello
+  // scarico), sgasata in partenza, colpo del «Clacson a palla» (strombazzata distorta) e suo scoppio; megalaser
+  // (cassa che si apre con il servomotore, carica che sale, raggio con il ronzio e lo sfrigolio); carica del cazzotto e impatto
+  vecchiaHorn: { g: 0.9, gap: 1.5, pr: true, f(d, t) {
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 0.9; bp.connect(d);
+    const honk = (t0, dur, sag) => {
+      for (const [f, ty, w] of [[330, 'square', 0.22], [330 * 1.19 * 0.982, 'square', 0.18], [166, 'sawtooth', 0.12]]) {
+        const o = ac.createOscillator(), g = ac.createGain(), lf = ac.createOscillator(), lg = ac.createGain();
+        o.type = ty; o.frequency.setValueAtTime(f, t0); o.frequency.linearRampToValueAtTime(f * (1 - sag), t0 + dur);
+        lf.frequency.value = 6.5; lg.gain.value = f * 0.014; lf.connect(lg); lg.connect(o.frequency);
+        g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(w, t0 + 0.02); g.gain.setValueAtTime(w, t0 + dur - 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(g); g.connect(bp); o.start(t0); lf.start(t0); o.stop(t0 + dur + 0.03); lf.stop(t0 + dur + 0.03);
+      }
+    };
+    honk(t, 0.16, 0.02); honk(t + 0.22, 0.16, 0.03); honk(t + 0.44, 0.72, 0.1);
+    for (let i = 0; i < 14; i++) noise(d, t + 0.05 + i * 0.085 + Math.random() * 0.03, 'lowpass', 260 + Math.random() * 140, 120, 1.2, 0.005, 0.32, 0.06);
+    noise(d, t + 1.3, 'highpass', 900, 900, 0.7, 0.002, 0.6, 0.07); tone(d, t + 1.3, 'sine', 120, 40, 0.004, 0.8, 0.25);
+    return 1.6;
   } },
-  motoRev: { g: 0.45, gap: 0.6, f(d, t) {
-    tone(d, t, 'sawtooth', 70, 190, 0.02, 0.4, 0.35); tone(d, t, 'sawtooth', 71, 192, 0.02, 0.3, 0.35);
-    return noise(d, t, 'lowpass', 600, 200, 0.8, 0.02, 0.3, 0.4);
+  vecchiaRev: { g: 0.45, gap: 0.6, f(d, t) {
+    tone(d, t, 'sawtooth', 62, 150, 0.03, 0.35, 0.38); tone(d, t, 'square', 63, 148, 0.03, 0.18, 0.38);
+    for (let i = 0; i < 5; i++) noise(d, t + i * 0.07, 'lowpass', 300, 150, 1, 0.005, 0.25, 0.05);
+    return noise(d, t, 'lowpass', 500, 200, 0.8, 0.02, 0.25, 0.4);
   } },
-  motoFuria: { g: 0.65, gap: 0.1, pr: true, f(d, t) {
-    tone(d, t, 'sawtooth', 220, 48, 0.004, 0.7, 0.32); tone(d, t, 'square', 111, 30, 0.004, 0.35, 0.36);
-    tone(d, t, 'sine', 90, 30, 0.004, 0.9, 0.4);
-    return noise(d, t, 'bandpass', 1800, 300, 2, 0.002, 0.4, 0.25) + 0.05;
+  vecchiaHonk: { g: 0.6, gap: 0.1, pr: true, f(d, t) {
+    tone(d, t, 'square', 350, 300, 0.006, 0.45, 0.24); tone(d, t, 'square', 412, 352, 0.006, 0.38, 0.24);
+    tone(d, t, 'sine', 90, 30, 0.004, 0.8, 0.35);
+    return noise(d, t, 'bandpass', 1400, 600, 2, 0.002, 0.3, 0.2) + 0.05;
   } },
-  motoBoom: { g: 0.85, gap: 0.08, pr: true, f(d, t) {
+  laserOpen: { g: 0.6, gap: 1, pr: true, f(d, t) {
+    for (const k of [0, 0.12, 0.3]) { noise(d, t + k, 'bandpass', 1800, 700, 4, 0.001, 0.5, 0.05); tone(d, t + k, 'triangle', 220, 120, 0.002, 0.4, 0.07); }
+    tone(d, t + 0.05, 'sawtooth', 180, 520, 0.02, 0.12, 0.3);
+    return 0.45;
+  } },
+  laserCharge: { g: 0.8, gap: 1, pr: true, f(d, t) {
+    tone(d, t, 'sawtooth', 90, 1400, 0.6, 0.16, 0.08); tone(d, t, 'sine', 180, 2600, 0.62, 0.22, 0.06);
+    tone(d, t, 'square', 45, 90, 0.6, 0.12, 0.1);
+    return noise(d, t, 'bandpass', 300, 5000, 4, 0.6, 0.22, 0.06) + 0.05;
+  } },
+  laserBeam: { g: 1, gap: 1, pr: true, f(d, t) {
+    noise(d, t, 'highpass', 2200, 2200, 0.7, 0.002, 0.8, 0.08);
+    tone(d, t, 'sawtooth', 110, 98, 0.02, 0.35, 0.8); tone(d, t, 'sawtooth', 111.5, 99, 0.02, 0.3, 0.8); tone(d, t, 'sine', 55, 48, 0.02, 0.7, 0.85);
+    tone(d, t, 'square', 880, 700, 0.02, 0.06, 0.75);
+    for (let i = 0; i < 12; i++) noise(d, t + Math.random() * 0.75, 'bandpass', 3000 + Math.random() * 4000, 2000, 6, 0.001, 0.15, 0.04);
+    return noise(d, t, 'lowpass', 900, 200, 0.8, 0.01, 0.4, 0.9) + 0.05;
+  } },
+  vecchiaBoom: { g: 0.85, gap: 0.08, pr: true, f(d, t) {
     noise(d, t, 'highpass', 2800, 2800, 0.7, 0.001, 0.35, 0.05);
     tone(d, t, 'sine', 96, 24, 0.004, 1, 0.8); tone(d, t, 'sawtooth', 160, 40, 0.004, 0.25, 0.3);
     for (let i = 0; i < 5; i++) noise(d, t + 0.04 + Math.random() * 0.35, 'bandpass', 2500 + Math.random() * 3000, 1600, 6, 0.001, 0.16, 0.05);
@@ -511,7 +534,7 @@ export function fxSound(e) {
   if (!ready()) return;
   switch (e.k) {
     case 'flash': {
-      if (e.moto) { sfx('motoFuria', e.x, e.y, e.owner); break; }
+      if (e.vecchia) { sfx('vecchiaHonk', e.x, e.y, e.owner); break; }
       if (e.hero) { sfx('heroBass', e.x, e.y, e.owner); break; }
       const w = e.w || (e.s <= 3 ? 'MG' : 'CN');
       sfx(FLASH_SFX[w] || 'cn', e.x, e.y, e.owner); break;
@@ -519,7 +542,7 @@ export function fxSound(e) {
     case 'repair': sfx('repair', e.x2, e.y2, e.owner); break;
     case 'boom': {
       const kind = e.kind || (e.size >= 2 ? 'struct' : Math.abs(e.size - 0.9) < 0.01 ? 'unit' : 'shot');
-      if (e.moto && kind === 'shot') { sfx('motoBoom', e.x, e.y, P); break; }
+      if (e.vecchia && kind === 'shot') { sfx('vecchiaBoom', e.x, e.y, P); break; }
       if (e.hero && kind === 'shot') { sfx(e.big ? 'heroBig' : 'heroBoom', e.x, e.y, P); break; }
       if (kind === 'shot' && e.inAir) { sfx('flakBurst', e.x, e.y); break; }
       sfx(kind === 'struct' ? 'boomStruct' : kind === 'unit' ? 'boomUnit' : e.size < 0.8 ? 'impRk' : e.size >= 1.5 ? 'impHw' : 'impMo', e.x, e.y, kind === 'shot' ? undefined : e.owner);

@@ -7,7 +7,7 @@ import { edist, nearestEnemy, aimFire, updProj } from './combat.js';
 import { aiTick } from './ai.js';
 import { missionTick, heroTick } from './mission.js';
 import { bomberTick, nukeTick, bomberOut } from './nuke.js';
-import { bossTick, motoTick } from './boss.js';
+import { bossTick, vecchiaTick } from './boss.js';
 import { sandboxTick, sandboxAi, sbHold, sbStay, sbAnchored, sbAvoid } from './sandbox.js';
 import { turnToward, angDiff, ftile, gridRef } from './util.js';
 
@@ -115,9 +115,9 @@ export function updUnit(u, dt) {
   if (rg && u.hp < u.max && S.time - (u.fought ?? -1e9) >= RANK_CALM) u.hp = Math.min(u.max, u.hp + u.max * rg * dt);
   if (u.bomber) { bomberTick(u, dt); return; }
   if (u.boss) { bossTick(u, dt); return; }
-  // Moto di Villo: il cazzotto ai boss (motoTick in boss.js); seek = boss da raggiungere.
+  // Vecchia di Villo: il cazzotto ai boss (vecchiaTick in boss.js); seek = boss da raggiungere.
   let seek = null;
-  if (u.moto) { const r = motoTick(u, dt); if (r === true) return; seek = r; }
+  if (u.vecchia) { const r = vecchiaTick(u, dt); if (r === true) return; seek = r; }
   // Poligono di prova: i nemici «Fermi» non si muovono e non sparano; quelli che «Difendono» non inseguono (stay).
   if (S.sandbox && sbHold(u)) { u.path = null; return; }
   const stay = !!S.sandbox && sbStay(u);

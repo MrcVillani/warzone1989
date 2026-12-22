@@ -145,7 +145,7 @@ const flyers = [], shards = [], gone = []; // torrette in volo, schegge dello sc
 export function resetBoss() {
   st.clear(); defaults.clear(); flyers.length = 0; shards.length = 0; gone.length = 0;
   Object.assign(fight, { id: null, intro: false, key: null, name: '', nick: '', down: false, musicT: 0, lastPhase: 0, seenAt: -1 });
-  endCinema(true); dying = null; pendingEnd = null; slowUntil = 0; wreck = null; knock = null;
+  endCinema(true); dying = null; pendingEnd = null; slowUntil = 0; wreck = null; knock = null; zap = null;
   hudKey = ''; const h = $('bossHud'); if (h) h.hidden = true; syncStage(false);
 }
 // Rallentatore: fattore del tempo di gioco e degli effetti (1 = normale).
@@ -616,7 +616,8 @@ export function drawBossUnits(g, list, o) {
       }
     }
     if (v.key === 'leviatano' && s.sub > 0.6) continue; // sott'acqua si vede solo l'ombra (drawBossGround)
-    g.save(); g.translate(pose.x, pose.y); g.rotate(pose.a); g.scale(v.sc, v.sc);
+    const zo = zapOff(e, o);
+    g.save(); g.translate(pose.x + (zo ? zo[0] : 0), pose.y + (zo ? zo[1] : 0)); g.rotate(pose.a); g.scale(v.sc, v.sc);
     if (v.key === 'leviatano' && s.sub > 0.02) g.globalAlpha = 1 - s.sub / 0.6;
     drawBossBody(g, v.key, B);
     g.globalAlpha = 1;
@@ -652,7 +653,8 @@ export function drawBossAir(g, list, o) {
     const v = viewOf(e); if (!v.air) continue;
     const s = stateOf(e), pose = poseFor(e, o), B = bodyB(e, v, s, o, pose), alt = altOf(e, v);
     const bob = o.rm ? 0 : Math.sin(o.ct * 1.3 + e.id) * 2;
-    g.save(); g.translate(pose.x, pose.y - alt * 0.15 + bob); g.rotate(pose.a); const z = v.sc * (1 + alt / 900); g.scale(z, z);
+    const zo = zapOff(e, o);
+    g.save(); g.translate(pose.x + (zo ? zo[0] : 0), pose.y - alt * 0.15 + bob + (zo ? zo[1] : 0)); g.rotate(pose.a); const z = v.sc * (1 + alt / 900); g.scale(z, z);
     drawBossBody(g, v.key, B);
     if (o.night || cinema) drawRedLights(g, v.key, o.ct, o.rm, o.night ? 1 : 0.6);
     g.restore();
@@ -776,17 +778,20 @@ export function bossState() {
   }
   return out;
 }
-/* ---------- il cazzotto della Moto di Villo: finale per ogni boss ----------
-   All'impatto (moto.js chiama bossPunch) il boss vivo smette di disegnarsi e al suo posto volano dei «pezzi» cotti
+/* ---------- il cazzotto di Villo (Vecchia di Villo): finale per ogni boss ----------
+   All'impatto (vecchia.js chiama bossPunch) il boss vivo smette di disegnarsi e al suo posto volano dei «pezzi» cotti
    una volta (sagoma del boss, locomotiva e vagoni, quarti della Fortezza): il Colosso si ribalta in aria e si
    schianta a pancia in su con le torrette sparse; il Treno deraglia, la locomotiva si accartoccia e i vagoni volano uno
    dopo l'altro; il Leviatano esce dal lago su una colonna d'acqua con l'onda che attraversa il lago; la cupola della
    Fortezza va in mille pezzi e la Fortezza si spacca in quattro; l'Avvoltoio vola via lontano con la scia di fumo.
    La morte del motore (boss 'down', by: 'punch') arriva poco dopo e prosegue con la sequenza di sempre sul punto in cui
    il pezzo principale atterra. Solo disegno. */
-let knock = null;
+let knock = null, zap = null;
 const G_K = 340;
-// Il boss da colpire (per moto.js): centro, raggio, quota, chiave del disegno.
+// Il megalaser fa vibrare il boss colpito (vecchia.js): amp in pixel, 0 per smettere.
+export function bossZap(eid, amp) { zap = amp > 0 && eid ? { eid, amp } : null; }
+const zapOff = (e, o) => zap && zap.eid === e.id && !o.rm ? [(Math.random() - 0.5) * 2 * zap.amp, (Math.random() - 0.5) * 2 * zap.amp] : null;
+// Il boss da colpire (per vecchia.js): centro, raggio, quota, chiave del disegno.
 export function bossTarget(eid) {
   const byId = eid != null ? ent(eid) : null, e = (byId && isBoss(byId) && !byId.dead ? byId : null) || bossOf();
   if (!e) return null;
@@ -794,7 +799,7 @@ export function bossTarget(eid) {
   return { id: e.id, x: p ? p.x : e.x, y: p ? p.y : e.y, a: p ? p.a : e.ang || 0, key: v.key, sc: v.sc, R: Math.min(N.L, N.W) * v.sc * 0.5, air: v.air, alt: v.air ? altOf(e, v) : 0, water: !!e.water || v.key === 'leviatano' };
 }
 export const bossKnocked = () => !!knock;
-// Centro del pezzo principale (per la visuale di moto.js).
+// Centro del pezzo principale (per la visuale di vecchia.js).
 export function knockFocus() { if (!knock) return null; const m = knock.main; if (knock.key === 'fortezza') return { x: knock.x0, y: knock.y0, landed: knock.landed, t: knock.t }; return { x: m.x, y: m.y - m.z * m.zk, landed: knock.landed, t: knock.t }; }
 function bakeImg(R, k, fn) {
   const c = document.createElement('canvas'); c.width = c.height = Math.ceil(R * 2 * k); const q = c.getContext('2d');

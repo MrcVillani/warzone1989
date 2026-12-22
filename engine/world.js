@@ -43,12 +43,12 @@ export const proj = [];
    scaduto).
    weather {from, to}: il meteo è cambiato a partita in corso (chiavi di WEATHER); non parte all'avvio né al caricamento.
    rank {id, owner, rank, x, y}: un mezzo è stato promosso (rank = nuovo grado, indice in RANKS).
-   hero {state, x, y}: la Macchina di Villo è stata distrutta ('down'; moto: true se era la Moto di Villo) o è tornata
-   accanto al comando ('back'); 'moto' (in più eid): è arrivata la Moto di Villo; 'punch' (in più boss = chiave di
-   BOSSES, eid = id del boss, t = durata in secondi): la moto ferma tira il cazzotto, alla fine il boss manda
-   boss 'down' con by: 'punch'.
+   hero {state, x, y}: la Macchina di Villo è stata distrutta ('down'; vecchia: true se era la Vecchia di Villo) o è tornata
+   accanto al comando ('back'); 'vecchia' (in più eid): è arrivata la Vecchia di Villo; 'laser' e poi 'punch' (in più
+   boss = chiave di BOSSES, eid = id del boss, t = durata della fase in secondi): colpo finale della Vecchia ferma,
+   prima il megalaser e poi il cazzotto; alla fine il boss manda boss 'down' con by: 'punch'.
    I colpi della Macchina di Villo portano in più hero: true e, per il colpo grosso, big: true negli fx 'flash' (che
-   ha anche tx, ty: il punto colpito) e 'boom'; quelli della Moto di Villo hero: true e moto: true.
+   ha anche tx, ty: il punto colpito) e 'boom'; quelli della Vecchia di Villo hero: true e vecchia: true.
    nuke {state, owner, x, y, t}: bomba atomica (owner = lato che la usa, t = S.time dell'evento). state: 'launch' (il
    bombardiere esce dall'aeroporto: x, y = il bombardiere, in più id), 'drop' (sganciata: x, y = punto d'impatto, in
    più impact = secondo di gioco dell'esplosione), 'boom' (esplosione: x, y, in più r = raggio in caselle), 'fallout_end'
@@ -58,7 +58,7 @@ export const proj = [];
    passo dopo la comparsa), 'phase' (passa alla fase `phase`), 'part' (una parte è distrutta: part = id della parte, in
    più kind), 'shield' (on: true/false; scafo protetto o scoperto: dopo l'ultima parte distrutta on false; per il
    Leviatano anche dive: true, on true = si immerge, on false = riemerge), 'down' (il boss è distrutto; by: 'punch' se
-   l'ha finito il cazzotto della Moto di Villo).
+   l'ha finito il cazzotto della Vecchia di Villo).
    Le esplosioni dei mezzi e degli edifici distrutti restano gli fx 'boom' di sempre. */
 const listeners = new Set();
 export function onEvent(fn) { listeners.add(fn); return () => listeners.delete(fn); }
@@ -114,7 +114,7 @@ export function canHit(w, t, by) {
 // i boss «lontani» (BOSSES[].far, il Leviatano) solo con armi di gittata almeno BOSS_RULES.far, oppure da aerei e
 // hovercraft. Senza `by` valgono solo le regole dell'arma.
 export function bossReach(w, t, by) {
-  if (!w || t.sub || w.moto || (by && by.moto)) return false; // la Moto di Villo finisce i boss con il cazzotto
+  if (!w || t.sub || w.vecchia || (by && by.vecchia)) return false; // la Vecchia di Villo finisce i boss con il cazzotto
   if (t.air ? !w.aa && !(by && by.air) : w.airOnly) return false;
   if (BOSSES[t.boss].far && !(w.range >= BOSS_RULES.far || (by && (by.air || by.water)))) return false;
   return true;
@@ -126,9 +126,9 @@ export function dStats(d, owner) {
   if (c.bomber) return { hp: NUKE.hp, armor: c.armor + armorBonus(owner), speed: NUKE.speed * speedMul(owner), cost: NUKE.cost, time: NUKE.time, dps: 0, range: 0, hps: 0 };
   if (c.hero) {
     // Macchina di Villo: statistiche del livello della missione; dps medio, con il colpo grosso ogni bigEvery colpi.
-    // Moto di Villo: punti e danno × HERO.moto.power, niente colpo grosso.
-    const L = heroLevel(), m = c.moto ? HERO.moto.power : 1, k = w.bigEvery > 0 ? (w.bigEvery - 1 + w.bigDmg) / w.bigEvery : 1;
-    return { hp: L.hp * m, armor: L.armor + armorBonus(owner), speed: (c.moto ? HERO.moto.speed : HERO.speed) * speedMul(owner), cost: 0, time: 0, dps: L.dmg * m * k / w.rof, range: w.range, hps: 0 };
+    // Vecchia di Villo: punti e danno × HERO.vecchia.power, niente colpo grosso.
+    const L = heroLevel(), m = c.vecchia ? HERO.vecchia.power : 1, k = w.bigEvery > 0 ? (w.bigEvery - 1 + w.bigDmg) / w.bigEvery : 1;
+    return { hp: L.hp * m, armor: L.armor + armorBonus(owner), speed: (c.vecchia ? HERO.vecchia.speed : HERO.speed) * speedMul(owner), cost: 0, time: 0, dps: L.dmg * m * k / w.rof, range: w.range, hps: 0 };
   }
   const cost = c.cost + p.cost + w.cost;
   return {
@@ -138,8 +138,8 @@ export function dStats(d, owner) {
   };
 }
 // Velocità senza ricerche (pixel al secondo): è quella salvata sul mezzo; i motori si applicano in movimento.
-function baseSpeed(d) { return CHASSIS[d.c].moto ? HERO.moto.speed : CHASSIS[d.c].hero ? HERO.speed : CHASSIS[d.c].bomber ? NUKE.speed : 62 * PROPS[d.p].speed * (1.12 - 0.12 * CHASSIS[d.c].wt); }
-export function designName(d) { return CHASSIS[d.c].moto ? HERO.moto.name : CHASSIS[d.c].hero ? HERO.name : CHASSIS[d.c].bomber ? NUKE.bomber.name : `${CHASSIS[d.c].name} ${WEAPONS[d.w].short} ${PROPS[d.p].short}`; }
+function baseSpeed(d) { return CHASSIS[d.c].vecchia ? HERO.vecchia.speed : CHASSIS[d.c].hero ? HERO.speed : CHASSIS[d.c].bomber ? NUKE.speed : 62 * PROPS[d.p].speed * (1.12 - 0.12 * CHASSIS[d.c].wt); }
+export function designName(d) { return CHASSIS[d.c].vecchia ? HERO.vecchia.name : CHASSIS[d.c].hero ? HERO.name : CHASSIS[d.c].bomber ? NUKE.bomber.name : `${CHASSIS[d.c].name} ${WEAPONS[d.w].short} ${PROPS[d.p].short}`; }
 // Campi dei mezzi per i gradi: xp (esperienza, può essere frazionaria), rank (0–3, indice in RANKS); in partita anche
 // fought (S.time dell'ultimo colpo sparato o subito) e, per i mezzi con il modulo riparazione, rep (punti riparati
 // non ancora contati come esperienza). air: il mezzo vola (propulsione con air); bomber: è il bombardiere strategico.
@@ -166,7 +166,7 @@ const clampRank = r => Math.max(0, Math.min(RANKS.length - 1, Math.floor(Number(
 export function rankFor(xp) { let r = 0; while (r < RANKS.length - 1 && xp >= RANKS[r + 1].kills) r++; return r; }
 // Punti struttura massimi del mezzo al suo grado (quelli del progetto per RANKS[rank].hp).
 export function unitMaxHp(u) {
-  const base = u.builder ? BUILDER.hp : u.hero ? heroLevel().hp * (u.moto ? HERO.moto.power : 1) : u.bomber ? NUKE.hp : Math.round(CHASSIS[u.d.c].hp * PROPS[u.d.p].hpm);
+  const base = u.builder ? BUILDER.hp : u.hero ? heroLevel().hp * (u.vecchia ? HERO.vecchia.power : 1) : u.bomber ? NUKE.hp : Math.round(CHASSIS[u.d.c].hp * PROPS[u.d.p].hpm);
   return Math.round(base * RANKS[clampRank(u.rank)].hp);
 }
 // Porta il mezzo al grado indicato: i punti massimi seguono il grado e quelli attuali restano in proporzione.
@@ -193,11 +193,11 @@ export function heroLevel() {
   const L = HERO.levels[Math.max(1, Math.min(HERO.levels.length, (S && S.hero && S.hero.lvl) || 1)) - 1];
   return { ...L, hp: L.hp * HERO_POWER, dmg: L.dmg * HERO_POWER, worth: L.worth * HERO_POWER };
 }
-// Mette in campo la Macchina di Villo (con moto: la Moto di Villo, campo moto: true) nel punto indicato, con il grado e
+// Mette in campo la Macchina di Villo (con vecchia: la Vecchia di Villo, campo vecchia: true) nel punto indicato, con il grado e
 // l'esperienza di S.hero.
-export function makeHero(x, y, moto) {
-  const u = makeUnit(P, moto ? HERO.moto.design : HERO.design, x, y);
-  u.hero = HERO.id; if (moto) { u.moto = true; u.punch = null; } u.shots = 0; u.xp = S.hero.xp; setRank(u, S.hero.rank); u.hp = u.max;
+export function makeHero(x, y, vecchia) {
+  const u = makeUnit(P, vecchia ? HERO.vecchia.design : HERO.design, x, y);
+  u.hero = HERO.id; if (vecchia) { u.vecchia = true; u.punch = null; } u.shots = 0; u.xp = S.hero.xp; setRank(u, S.hero.rank); u.hp = u.max;
   S.hero.id = u.id; S.hero.down = false; S.hero.backAt = null;
   return u;
 }
@@ -336,7 +336,7 @@ export function weatherTick() {
 // S.hero: in missione {id, down, backAt, rank, xp, lvl} per la Macchina di Villo (id del mezzo, 0 se è distrutta;
 // down: è dal carrozziere; backAt: secondo di gioco del ritorno, null se è in campo; rank e xp aggiornati a ogni
 // promozione; lvl: livello 1–8, il numero della missione); null in schermaglia. In operazione, dopo la distruzione della
-// Macchina, next: 'moto' finché la Moto di Villo non compare (al passo dopo); il campo c'è solo in quel momento.
+// Macchina, next: 'vecchia' finché la Vecchia di Villo non compare (al passo dopo); il campo c'è solo in quel momento.
 // Con opts.tech o opts.designs ma senza missione è una schermaglia con quelle ricerche e quei progetti.
 //   sandbox: true = poligono di prova (engine/sandbox.js, dati in SANDBOX): mappa dal seme SANDBOX.seed (il seme passato
 //   si ignora), base del giocatore già montata, nessuna base nemica, tutte le ricerche, costi e tempi zero, niente fine
@@ -449,7 +449,7 @@ export function loadState(st) {
   if (S.weatherMode !== 'variable') S.weatherT = null;
   S.weatherN = S.weatherN || 0;
   S.hero = S.hero && typeof S.hero === 'object' ? S.hero : null;
-  if (S.hero && S.hero.next !== 'moto') delete S.hero.next; // next: 'moto' = la Moto di Villo arriva al prossimo passo
+  if (S.hero && S.hero.next !== 'vecchia') delete S.hero.next; // next: 'vecchia' = la Vecchia di Villo arriva al prossimo passo
   // Operazioni speciali: i salvataggi di prima non ne hanno.
   S.operation = typeof S.operation === 'string' && operationOf(S.operation) ? S.operation : null;
   // I salvataggi di prima della bomba atomica non hanno bombe né attese.

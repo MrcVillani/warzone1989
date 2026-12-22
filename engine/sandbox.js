@@ -18,7 +18,7 @@ import { TILE, MW, MH, P, E, B0, B1, STRUCTS, PROPS, TECH, RANKS, UNIT_CAP, NUKE
 import { S, idx, proj, ent, makeStruct, makeUnit, makeHero, setRank, markOcc, updateFog, setWeather, validDesign } from './world.js';
 import { passable, formation, nearestFree } from './path.js';
 import { setIdle, cmdMove, canPlace, unitCount } from './orders.js';
-import { buildBase, spawnUnits, heroSpot, motoArrives } from './mission.js';
+import { buildBase, spawnUnits, heroSpot, vecchiaArrives } from './mission.js';
 import { ftile } from './util.js';
 import { spawnBoss } from './boss.js';
 
@@ -50,7 +50,7 @@ export function normalizeSandbox(sb) {
   const out = { enemyMode: SANDBOX.modes.includes(sb.enemyMode) ? sb.enemyMode : SANDBOX.modes[0], baseGod: !!sb.baseGod, fog: sb.fog !== false, since: Number(sb.since) || 0, ...emptyStats() };
   const lv = Math.floor(Number(sb.hero) || 0);
   out.hero = lv >= 1 && lv <= HERO.levels.length ? lv : false;
-  if (out.hero && sb.moto === true) out.moto = true;
+  if (out.hero && sb.vecchia === true) out.vecchia = true;
   const two = (v, f) => Array.isArray(v) && v.length === 2 && v.every(x => x && typeof x === 'object') ? v : f;
   out.stats = two(sb.stats, out.stats); out.dps10 = two(sb.dps10, out.dps10);
   out.win = Array.isArray(sb.win) ? sb.win.filter(b => b && Number.isFinite(b.t) && Array.isArray(b.d) && b.d.length === 2) : [];
@@ -222,8 +222,8 @@ export function sandboxSpawn(owner, spec, x, y) {
 //   baseGod: booleano; hero: false (via la Macchina di Villo) oppure il livello 1–8 (compare accanto al comando o, se
 //   c'è già, passa a quel livello con i punti pieni; grado ed esperienza restano); weather: 'clear' | 'rain' | 'fog'
 //   (fisso, con l'evento weather e l'avviso); night: booleano (solo aspetto); fog: false = nebbia di guerra spenta;
-//   moto: true mette la Moto di Villo al posto della Macchina (al livello di hero, che deve essere acceso: altrimenti
-//   è un errore; S.sandbox.moto = true), false rimette la Macchina. Si applica dopo hero.
+//   vecchia: true mette la Vecchia di Villo al posto della Macchina (al livello di hero, che deve essere acceso: altrimenti
+//   è un errore; S.sandbox.vecchia = true), false rimette la Macchina. Si applica dopo hero.
 // Restituisce S.sandbox (null fuori dal poligono).
 export function sandboxSet(opts = {}) {
   if (!S || !S.sandbox) return null;
@@ -242,7 +242,7 @@ export function sandboxSet(opts = {}) {
   }
   if (opts.night !== undefined) S.night = !!opts.night;
   if (opts.hero !== undefined) setHero(opts.hero);
-  if (opts.moto !== undefined) setMoto(opts.moto);
+  if (opts.vecchia !== undefined) setVecchia(opts.vecchia);
   if (opts.fog !== undefined) { sb.fog = opts.fog !== false; updateFog(); }
   return sb;
 }
@@ -253,7 +253,7 @@ function setHero(v) {
   const cur = S.hero && S.hero.id ? ent(S.hero.id) : null;
   if (!on) {
     if (cur && !cur.dead) { cur.dead = true; idx.delete(cur.id); }
-    S.hero = null; S.sandbox.hero = false; delete S.sandbox.moto;
+    S.hero = null; S.sandbox.hero = false; delete S.sandbox.vecchia;
     return;
   }
   if (cur && !cur.dead) {
@@ -264,18 +264,18 @@ function setHero(v) {
     const hq = S.ents.find(e => !e.dead && e.owner === P && e.type === 'hq' && e.built >= 1);
     let at = hq && heroSpot(hq);
     if (!at) { const f = nearestFree(B0.x, B0.y + 2, false, 12); at = f && [(f[0] + 0.5) * TILE, (f[1] + 0.5) * TILE]; }
-    if (at) { const u = makeHero(at[0], at[1], !!S.sandbox.moto); if (u.moto) motoArrives(u); }
+    if (at) { const u = makeHero(at[0], at[1], !!S.sandbox.vecchia); if (u.vecchia) vecchiaArrives(u); }
   }
   S.sandbox.hero = lv;
 }
-// Moto di Villo nel poligono: sostituisce il mezzo di Villo in campo (stesso posto, punti pieni; grado ed esperienza
+// Vecchia di Villo nel poligono: sostituisce il mezzo di Villo in campo (stesso posto, punti pieni; grado ed esperienza
 // restano), oppure lo mette accanto al comando se Villo è dal carrozziere.
-function setMoto(v) {
-  if (typeof v !== 'boolean') throw new Error(`Valore di moto non valido: ${JSON.stringify(v)}`);
-  if (!S.sandbox.hero || !S.hero) { if (!v) return; throw new Error('Per la moto serve Villo in campo (hero).'); }
-  if (v) S.sandbox.moto = true; else delete S.sandbox.moto;
+function setVecchia(v) {
+  if (typeof v !== 'boolean') throw new Error(`Valore di vecchia non valido: ${JSON.stringify(v)}`);
+  if (!S.sandbox.hero || !S.hero) { if (!v) return; throw new Error('Per la Vecchia serve Villo in campo (hero).'); }
+  if (v) S.sandbox.vecchia = true; else delete S.sandbox.vecchia;
   const cur = S.hero.id ? ent(S.hero.id) : null;
-  if (cur && !cur.dead && !!cur.moto === v) return;
+  if (cur && !cur.dead && !!cur.vecchia === v) return;
   let at = null;
   if (cur && !cur.dead) { at = [cur.x, cur.y]; S.hero.xp = cur.xp; S.hero.rank = cur.rank; cur.dead = true; idx.delete(cur.id); }
   S.hero.id = 0; S.hero.down = false; S.hero.backAt = null; delete S.hero.next;
@@ -286,7 +286,7 @@ function setMoto(v) {
   }
   if (!at) return;
   const u = makeHero(at[0], at[1], v);
-  if (v) motoArrives(u);
+  if (v) vecchiaArrives(u);
 }
 // Toglie senza effetti né statistiche tutti i mezzi del lato: per il giocatore i mezzi armati (restano genieri, la
 // Macchina di Villo, che ha il suo interruttore, e gli edifici); per il Direttorio tutti i mezzi e tutti gli edifici.
